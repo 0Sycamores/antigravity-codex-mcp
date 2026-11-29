@@ -36,6 +36,12 @@
         },
         "codex_clear_telemetry": {
           "approval_mode": "approve"
+        },
+        "codex_app_models": {
+          "approval_mode": "approve"
+        },
+        "codex_app_threads": {
+          "approval_mode": "approve"
         }
       }
     }

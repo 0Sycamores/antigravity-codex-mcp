@@ -1,17 +1,24 @@
-"""Persistent Codex app-server client and Windows binary discovery for CodexMCP."""
+"""Persistent Codex app-server client and binary discovery for CodexMCP."""
 
 from __future__ import annotations
 
 import atexit
-from datetime import datetime
+from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timedelta
 import glob
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
 from queue import Empty, Queue
 import re
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -25,6 +32,16 @@ _WINDOWS_APPX_RE = re.compile(
     re.IGNORECASE,
 )
 _VERSION_RE = re.compile(r"(\d+(?:\.\d+)+)")
+_ITEM_LABELS = {
+    "commandExecution": "command execution",
+    "fileChange": "file changes",
+    "reasoning": "reasoning",
+    "agentMessage": "agent message",
+    "mcpToolCall": "MCP tool call",
+    "dynamicToolCall": "dynamic tool call",
+    "webSearch": "web search",
+    "plan": "plan",
+}
 
 
 def _parse_version_tuple(text: str) -> tuple[int, ...]:
@@ -76,7 +93,7 @@ def find_codex_exe(
     config_path: Path | None = None,
     appx_location_fn: Any = _query_appx_install_location,
 ) -> str:
-    """Resolve the best available local codex.exe path on Windows or PATH."""
+    """Resolve the best available local Codex binary."""
     candidates: list[str] = []
 
     if explicit_path:
@@ -86,32 +103,38 @@ def find_codex_exe(
     if env_bin:
         candidates.append(env_bin)
 
-    cfg_file = config_path or (Path.home() / ".codex" / "config.toml")
-    cfg_root = _extract_windowsapps_root_from_config(cfg_file)
-    if cfg_root:
-        candidates.append(str(Path(cfg_root) / "app" / "resources" / "codex.exe"))
+    if sys.platform == "win32":
+        cfg_file = config_path or (Path.home() / ".codex" / "config.toml")
+        cfg_root = _extract_windowsapps_root_from_config(cfg_file)
+        if cfg_root:
+            candidates.append(str(Path(cfg_root) / "app" / "resources" / "codex.exe"))
 
-    appx_root = appx_location_fn()
-    if appx_root:
-        candidates.append(str(Path(appx_root) / "app" / "resources" / "codex.exe"))
+        appx_root = appx_location_fn()
+        if appx_root:
+            candidates.append(str(Path(appx_root) / "app" / "resources" / "codex.exe"))
 
-    glob_hits = glob.glob(r"C:\Program Files\WindowsApps\OpenAI.Codex_*\app\resources\codex.exe")
-    glob_hits.sort(key=_parse_version_tuple, reverse=True)
-    candidates.extend(glob_hits)
-
-    sandbox_bin = Path.home() / ".codex" / ".sandbox-bin" / "codex.exe"
-    candidates.append(str(sandbox_bin))
+        glob_hits = glob.glob(r"C:\Program Files\WindowsApps\OpenAI.Codex_*\app\resources\codex.exe")
+        candidates.extend(sorted(glob_hits, key=_parse_version_tuple, reverse=True))
+        candidates.append(str(Path.home() / ".codex" / ".sandbox-bin" / "codex.exe"))
 
     which_bin = shutil.which("codex")
     if which_bin:
         candidates.append(which_bin)
+    if sys.platform == "darwin":
+        candidates.extend((
+            "/Applications/Codex.app/Contents/Resources/codex",
+            "/opt/homebrew/bin/codex",
+            "/usr/local/bin/codex",
+        ))
+    elif sys.platform.startswith("linux"):
+        candidates.extend((str(Path.home() / ".local" / "bin" / "codex"), "/usr/local/bin/codex"))
 
     for candidate in candidates:
         if candidate and os.path.isfile(candidate):
             return os.path.normpath(candidate)
 
     raise FileNotFoundError(
-        "Unable to locate codex.exe. Set CODEX_BIN or install OpenAI Codex."
+        "Unable to locate Codex. Set CODEX_BIN or install OpenAI Codex."
     )
 
 
@@ -178,33 +201,61 @@ def _run_git(cwd: str, args: list[str], timeout_sec: float = 10.0) -> subprocess
         return None
 
 
-def get_git_status_map(cwd: str) -> dict[str, str] | None:
-    """Return {path: status_code} for a git worktree, or None if cwd is not a git repo."""
-    probe = _run_git(cwd, ["rev-parse", "--is-inside-work-tree"])
-    if probe is None or probe.returncode != 0 or probe.stdout.strip().lower() != "true":
+_MAX_HASH_BYTES = 2 * 1024 * 1024
+_FileFingerprint = tuple[int, int, str | None]
+_GitStatusMap = dict[str, tuple[str, _FileFingerprint | None]]
+
+
+def _file_fingerprint(path: Path) -> _FileFingerprint | None:
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    if stat.S_ISDIR(info.st_mode):
         return None
 
-    status_proc = _run_git(cwd, ["status", "--porcelain", "-uall"])
+    digest = None
+    if stat.S_ISREG(info.st_mode) and info.st_size <= _MAX_HASH_BYTES:
+        try:
+            with path.open("rb") as stream:
+                content = stream.read(_MAX_HASH_BYTES + 1)
+            if len(content) <= _MAX_HASH_BYTES:
+                digest = hashlib.sha1(content, usedforsecurity=False).hexdigest()
+        except OSError:
+            pass
+    return info.st_mtime_ns, info.st_size, digest
+
+
+def _git_root(cwd: str) -> str | None:
+    probe = _run_git(cwd, ["rev-parse", "--show-toplevel"])
+    return probe.stdout.rstrip("\n") if probe and probe.returncode == 0 else None
+
+
+def get_git_status_map(cwd: str) -> _GitStatusMap | None:
+    """Snapshot repo-relative dirty paths with their status and file fingerprint."""
+    root = _git_root(cwd)
+    if root is None:
+        return None
+    status_proc = _run_git(root, ["status", "--porcelain", "-uall", "-z"])
     if status_proc is None or status_proc.returncode != 0:
         return None
 
-    result: dict[str, str] = {}
-    for line in status_proc.stdout.splitlines():
+    result: _GitStatusMap = {}
+    entries = iter(status_proc.stdout.split("\0"))
+    for line in entries:
         if len(line) < 4:
             continue
         code = line[:2]
-        path_part = line[3:].strip()
-        if " -> " in path_part:
-            path_part = path_part.split(" -> ", 1)[1].strip()
-        if path_part.startswith('"') and path_part.endswith('"'):
-            path_part = path_part[1:-1]
-        result[path_part] = code
+        path = line[3:]
+        if "R" in code or "C" in code:
+            next(entries, None)  # Porcelain -z puts the rename/copy source after the destination.
+        result[path] = (code, _file_fingerprint(Path(root) / path))
     return result
 
 
 def compute_git_delta(
     cwd: str,
-    before_map: dict[str, str] | None,
+    before_map: _GitStatusMap | dict[str, str] | None,
 ) -> dict[str, Any]:
     """Compare git status before and after a task to report changed files and diff stats."""
     if before_map is None:
@@ -215,15 +266,19 @@ def compute_git_delta(
         return {"is_git_repo": False, "changed_files": [], "diff_stat": ""}
 
     changed_files: list[dict[str, str]] = []
-    for path, after_code in sorted(after_map.items()):
-        if path not in before_map or before_map[path] != after_code:
+    for path, after_status in sorted(after_map.items()):
+        after_code, _ = after_status
+        previous = before_map.get(path)
+        if previous != (after_code if isinstance(previous, str) else after_status):
             changed_files.append({"path": path, "status": after_code.strip() or after_code})
 
     for path in sorted(before_map):
         if path not in after_map:
             changed_files.append({"path": path, "status": "reverted_or_committed"})
 
-    diff_proc = _run_git(cwd, ["diff", "--stat"])
+    changed_paths = [item["path"] for item in changed_files if item["status"] != "??"]
+    root = _git_root(cwd) if changed_paths else None
+    diff_proc = _run_git(root, ["--literal-pathspecs", "diff", "--stat", "--", *changed_paths]) if root else None
     diff_stat = diff_proc.stdout.strip() if diff_proc and diff_proc.returncode == 0 else ""
 
     return {
@@ -290,6 +345,7 @@ class TelemetryStore:
             "thread_id": thread_id,
             "prompt_preview": (prompt or "")[:240],
             "progress_note": "initializing",
+            "steps": [],
         }
         with self._lock:
             self._active[call_id] = entry
@@ -303,6 +359,16 @@ class TelemetryStore:
             for k, v in fields.items():
                 if v is not None:
                     entry[k] = v
+
+    def record_step(self, call_id: str, kind: str, label: str) -> None:
+        with self._lock:
+            entry = self._active.get(call_id)
+            if entry is None:
+                return
+            steps: list[dict[str, str]] = entry["steps"]
+            steps.append({"ts": datetime.now().astimezone().isoformat(timespec="seconds"), "kind": kind, "label": label})
+            del steps[:-12]
+            entry["progress_note"] = label
 
     def finish_call(
         self,
@@ -379,12 +445,19 @@ class TelemetryStore:
         return records
 
     def get_snapshot(self, *, limit: int = 50, defaults: dict[str, Any] | None = None) -> dict[str, Any]:
-        today_str = datetime.now().astimezone().strftime("%Y-%m-%d")
+        today = datetime.now().astimezone().date()
+        today_str = today.isoformat()
+        daily = {}
+        for offset in range(6, -1, -1):
+            day = today - timedelta(days=offset)
+            day_str = day.isoformat()
+            daily[day_str] = {"date": day_str, "label": day.strftime("%m-%d"), "calls": 0, "tokens": 0, "failed": 0}
         with self._lock:
             now_mono = time.monotonic()
             active_calls: list[dict[str, Any]] = []
             for entry in self._active.values():
                 snap = dict(entry)
+                snap["steps"] = [dict(step) for step in entry["steps"]]
                 started = snap.pop("started_mono", now_mono)
                 snap["elapsed_ms"] = max(0, int((now_mono - started) * 1000))
                 active_calls.append(snap)
@@ -393,7 +466,6 @@ class TelemetryStore:
         active_calls.sort(key=lambda x: x.get("elapsed_ms", 0), reverse=True)
 
         total_calls = len(records)
-        today_calls = 0
         success_count = 0
         failed_count = 0
         total_duration_ms = 0
@@ -403,18 +475,24 @@ class TelemetryStore:
         output_tokens = 0
         reasoning_output_tokens = 0
         model_buckets: dict[str, dict[str, Any]] = {}
+        durations: list[int] = []
 
         for rec in records:
-            if rec.get("date") == today_str:
-                today_calls += 1
-            if rec.get("status") == "completed":
+            completed = rec.get("status") == "completed"
+            if completed:
                 success_count += 1
             else:
                 failed_count += 1
             dur = int(rec.get("duration_ms") or 0)
             total_duration_ms += dur
+            durations.append(dur)
             tu = rec.get("token_usage") or {}
             t_tok = int(tu.get("total_tokens") or 0)
+            day_bucket = daily.get(rec.get("date"))
+            if day_bucket is not None:
+                day_bucket["calls"] += 1
+                day_bucket["tokens"] += t_tok
+                day_bucket["failed"] += int(not completed)
             i_tok = int(tu.get("input_tokens") or 0)
             c_tok = int(tu.get("cached_input_tokens") or 0)
             o_tok = int(tu.get("output_tokens") or 0)
@@ -439,7 +517,7 @@ class TelemetryStore:
                 },
             )
             bucket["calls"] += 1
-            if rec.get("status") == "completed":
+            if completed:
                 bucket["completed"] += 1
             else:
                 bucket["failed"] += 1
@@ -454,16 +532,19 @@ class TelemetryStore:
 
         cache_hit_rate = round((cached_input_tokens / input_tokens) * 100, 1) if input_tokens > 0 else 0.0
         avg_duration_ms = int(total_duration_ms / total_calls) if total_calls else 0
+        p95_duration_ms = sorted(durations)[math.ceil(0.95 * total_calls) - 1] if durations else 0
         history = list(reversed(records[-max(1, min(int(limit), 200)) :]))
 
         return {
             "active_calls": active_calls,
             "stats": {
-                "today_calls": today_calls,
+                "today_calls": daily[today_str]["calls"],
                 "total_calls": total_calls,
                 "success_count": success_count,
                 "failed_count": failed_count,
                 "avg_duration_ms": avg_duration_ms,
+                "p95_duration_ms": p95_duration_ms,
+                "daily_7d": list(daily.values()),
                 "total_tokens": total_tokens,
                 "input_tokens": input_tokens,
                 "cached_input_tokens": cached_input_tokens,
@@ -506,6 +587,10 @@ class CodexAppServerClient:
         self._pending: dict[int, _PendingRequest] = {}
         self._thread_queues: dict[str, Queue[dict[str, Any] | None]] = {}
         self._threads: dict[str, dict[str, Any]] = {}
+        self._thread_locks: dict[str, threading.Lock] = {}
+        self._thread_lock_users: dict[str, int] = {}
+        self._stderr_tail: deque[str] = deque(maxlen=60)
+        self._stderr_thread: threading.Thread | None = None
         self._jobs: dict[str, dict[str, Any]] = {}
         self._user_agent: str | None = None
         self._account: dict[str, Any] = {}
@@ -540,14 +625,33 @@ class CodexAppServerClient:
         with self._write_lock:
             proc = self._proc
             if proc is None or proc.stdin is None or proc.poll() is not None:
-                raise RuntimeError("Codex app-server process is not running.")
-            proc.stdin.write(line + "\n")
-            proc.stdin.flush()
+                raise self._app_server_error("Codex app-server process is not running.")
+            try:
+                proc.stdin.write(line + "\n")
+                proc.stdin.flush()
+            except (OSError, ValueError) as exc:
+                raise self._app_server_error("Codex app-server connection closed while writing.") from exc
 
-    def _reader_loop(self, proc: subprocess.Popen[str]) -> None:
+    def _app_server_error(self, message: str, stderr_tail: deque[str] | None = None) -> RuntimeError:
+        with self._state_lock:
+            tail = "\n".join(self._stderr_tail if stderr_tail is None else stderr_tail)
+        if tail:
+            message += f"\nCodex app-server stderr:\n{tail}"
+        return RuntimeError(message)
+
+    def _read_stderr(self, proc: subprocess.Popen[str], tail: deque[str]) -> None:
+        assert proc.stderr is not None
+        with proc.stderr:
+            for line in proc.stderr:
+                with self._state_lock:
+                    tail.append(line.rstrip())
+
+    def _reader_loop(self, proc: subprocess.Popen[str], stderr_thread: threading.Thread) -> None:
         try:
             assert proc.stdout is not None
             for raw_line in proc.stdout:
+                if self._proc is not proc:
+                    break
                 raw_line = raw_line.strip()
                 if not raw_line:
                     continue
@@ -588,11 +692,16 @@ class CodexAppServerClient:
                     if queue is not None:
                         queue.put(event)
         finally:
+            stderr_thread.join(timeout=0.5)
             with self._state_lock:
-                for pending in self._pending.values():
-                    pending.event.set()
-                for queue in self._thread_queues.values():
-                    queue.put(None)
+                if self._proc is proc:
+                    self._notify_disconnected_locked()
+
+    def _notify_disconnected_locked(self) -> None:
+        for pending in self._pending.values():
+            pending.event.set()
+        for queue in self._thread_queues.values():
+            queue.put(None)
 
     def _request(self, method: str, params: dict[str, Any], timeout_sec: float = 30.0) -> dict[str, Any]:
         with self._state_lock:
@@ -600,13 +709,14 @@ class CodexAppServerClient:
             self._next_id += 1
             pending = _PendingRequest()
             self._pending[req_id] = pending
+            stderr_tail = self._stderr_tail
 
         try:
             self._send_json({"id": req_id, "method": method, "params": params})
             if not pending.event.wait(timeout=timeout_sec):
                 raise RuntimeError(f"Codex {method} timed out after {timeout_sec:.0f}s.")
             if pending.response is None:
-                raise RuntimeError(f"Codex app-server closed while waiting for {method}.")
+                raise self._app_server_error(f"Codex app-server closed while waiting for {method}.", stderr_tail)
             if "error" in pending.response:
                 err = pending.response["error"]
                 raise RuntimeError(f"Codex {method} failed: {err.get('message', err)}")
@@ -622,21 +732,34 @@ class CodexAppServerClient:
             self._start_locked()
 
     def _start_locked(self) -> None:
+        self._terminate_proc_locked()
+        with self._state_lock:
+            self._clear_threads_locked()
+            self._thread_queues.clear()
+            self._stderr_tail = deque(maxlen=60)
+        self._user_agent = None
+        self._account = {}
         exe = self.codex_exe
         env = self._build_env()
-        proc = subprocess.Popen(
-            [exe, "app-server", "--stdio"],
-            cwd=str(Path.home()),
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+        try:
+            proc = subprocess.Popen(
+                [exe, "app-server", "--stdio"],
+                cwd=str(Path.home()),
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except OSError as exc:
+            raise self._app_server_error(f"Could not start Codex app-server: {exc}") from exc
         self._proc = proc
-        threading.Thread(target=self._reader_loop, args=(proc,), daemon=True).start()
+        stderr_thread = threading.Thread(target=self._read_stderr, args=(proc, self._stderr_tail), daemon=True)
+        self._stderr_thread = stderr_thread
+        stderr_thread.start()
+        threading.Thread(target=self._reader_loop, args=(proc, stderr_thread), daemon=True).start()
 
         try:
             init_res = self._request(
@@ -655,13 +778,15 @@ class CodexAppServerClient:
                     "Codex app-server did not report an active ChatGPT login. Run `codex login` first."
                 )
             self._account = account
-        except Exception:
+        except Exception as exc:
             self._terminate_proc_locked()
-            raise
+            message = str(exc).partition("\nCodex app-server stderr:\n")[0]
+            raise self._app_server_error(message) from exc
 
     def _terminate_proc_locked(self) -> None:
-        proc = self._proc
-        self._proc = None
+        with self._state_lock:
+            proc = self._proc
+            self._proc = None
         if proc is None:
             return
         try:
@@ -675,6 +800,11 @@ class CodexAppServerClient:
             except (OSError, subprocess.SubprocessError):
                 pass
         finally:
+            if self._stderr_thread is not None:
+                self._stderr_thread.join(timeout=0.5)
+                self._stderr_thread = None
+            with self._state_lock:
+                self._notify_disconnected_locked()
             for stream in (proc.stdin, proc.stdout):
                 if stream is not None:
                     try:
@@ -685,6 +815,8 @@ class CodexAppServerClient:
     def shutdown(self) -> None:
         with self._lifecycle_lock:
             self._terminate_proc_locked()
+            with self._state_lock:
+                self._clear_threads_locked()
         if self._ask_cwd and os.path.isdir(self._ask_cwd):
             shutil.rmtree(self._ask_cwd, ignore_errors=True)
             self._ask_cwd = None
@@ -732,6 +864,80 @@ class CodexAppServerClient:
             "configured_default_reasoning_effort": defaults.get("default_reasoning_effort"),
             "models": models,
         }
+
+    def run_doctor(self) -> dict[str, Any]:
+        defaults = read_codex_defaults()
+        report: dict[str, Any] = {
+            "ok": False,
+            "python_version": sys.version.split()[0],
+            "codex_exe": None,
+            "user_agent": None,
+            "account": {},
+            "configured_default_model": defaults.get("default_model"),
+            "configured_default_reasoning_effort": defaults.get("default_reasoning_effort"),
+            "model_count": 0,
+            "ui_bundles": {},
+        }
+        errors = []
+        if sys.version_info < (3, 11):
+            errors.append("Python 3.11 or newer is required.")
+
+        for name in ("card", "dashboard"):
+            path = Path(__file__).resolve().parent / "ui" / "dist" / f"{name}.html"
+            exists = False
+            size = 0
+            try:
+                info = path.stat()
+                exists = stat.S_ISREG(info.st_mode)
+                if exists:
+                    size = info.st_size
+            except OSError:
+                pass
+            report["ui_bundles"][name] = {"path": str(path), "exists": exists, "size_bytes": size}
+            if not size:
+                errors.append(f"UI bundle is missing or empty: {path}")
+
+        try:
+            report["codex_exe"] = self.codex_exe
+            self.ensure_started()
+            models = self.list_models()
+            for key in ("user_agent", "account", "configured_default_model", "configured_default_reasoning_effort"):
+                report[key] = models[key]
+            report["model_count"] = len(models["models"])
+        except (OSError, RuntimeError) as exc:
+            errors.append(str(exc))
+
+        report["ok"] = not errors
+        if errors:
+            report["errors"] = errors
+        return report
+
+    @contextmanager
+    def _thread_turn_lock(self, thread_id: str | None) -> Iterator[None]:
+        if not thread_id:
+            yield
+            return
+        with self._state_lock:
+            lock = self._thread_locks.get(thread_id)
+            if lock is None:
+                lock = self._thread_locks[thread_id] = threading.Lock()
+            self._thread_lock_users[thread_id] = self._thread_lock_users.get(thread_id, 0) + 1
+        try:
+            with lock:
+                yield
+        finally:
+            with self._state_lock:
+                self._thread_lock_users[thread_id] -= 1
+                if not self._thread_lock_users[thread_id]:
+                    del self._thread_lock_users[thread_id]
+                    if thread_id not in self._threads:
+                        self._thread_locks.pop(thread_id, None)
+
+    def _clear_threads_locked(self) -> None:
+        self._threads.clear()
+        # Keep a single lock shared by any running turn and its queued follow-ups.
+        for thread_id in self._thread_locks.keys() - self._thread_lock_users.keys():
+            del self._thread_locks[thread_id]
 
     def _start_or_resume_thread(
         self,
@@ -810,6 +1016,7 @@ class CodexAppServerClient:
         thread_id: str | None = None,
         timeout_sec: float = 180.0,
         progress_cb: Any = None,
+        milestone_cb: Any = None,
     ) -> dict[str, Any]:
         if not os.path.isdir(cwd):
             raise ValueError(f"Working directory does not exist: {cwd}")
@@ -824,18 +1031,36 @@ class CodexAppServerClient:
             thread_id=thread_id,
         )
 
+        with self._thread_turn_lock(tid if not thread_id else None):
+            return self._run_turn(tid, meta, prompt, cwd, sandbox, model, reasoning_effort, timeout_sec, t0, progress_cb, milestone_cb)
+
+    def _run_turn(
+        self,
+        tid: str,
+        meta: dict[str, Any],
+        prompt: str,
+        cwd: str,
+        sandbox: str,
+        model: str | None,
+        reasoning_effort: str | None,
+        timeout_sec: float,
+        t0: float,
+        progress_cb: Any,
+        milestone_cb: Any,
+    ) -> dict[str, Any]:
         effective_model = model or meta.get("model")
         effective_effort = reasoning_effort or meta.get("reasoning_effort")
 
         event_queue: Queue[dict[str, Any] | None] = Queue()
         with self._state_lock:
             self._thread_queues[tid] = event_queue
+            stderr_tail = self._stderr_tail
 
         turn_id: str | None = None
         token_usage: dict[str, int] | None = None
-        if progress_cb:
-            progress_cb(tid, None, effective_model, effective_effort, "inProgress", "thread ready")
         try:
+            if progress_cb:
+                progress_cb(tid, None, effective_model, effective_effort, "inProgress", "thread ready")
             turn_params: dict[str, Any] = {
                 "threadId": tid,
                 "input": [{"type": "text", "text": prompt}],
@@ -866,10 +1091,12 @@ class CodexAppServerClient:
                     raise RuntimeError(f"Codex turn timed out after {timeout_sec:.0f}s.") from None
 
                 if event is None:
-                    raise RuntimeError("Codex app-server connection closed during turn.")
+                    raise self._app_server_error("Codex app-server connection closed during turn.", stderr_tail)
 
                 method = event.get("method")
                 params = event.get("params") or {}
+                if turn_id and params.get("turnId", turn_id) != turn_id:
+                    continue
                 item = params.get("item") or {}
 
                 if method == "thread/tokenUsage/updated":
@@ -877,22 +1104,24 @@ class CodexAppServerClient:
                     normalized = _normalize_token_usage(tu.get("last") or tu.get("total"))
                     if normalized is not None:
                         token_usage = normalized
-                elif method == "item/completed" and item.get("type") == "agentMessage":
-                    text = item.get("text") or ""
-                    phase = item.get("phase")
-                    if text:
-                        all_messages.append(text)
-                        if phase == "final_answer":
-                            final_messages.append(text)
-                        if progress_cb:
-                            progress_cb(
-                                tid,
-                                turn_id,
-                                effective_model,
-                                effective_effort,
-                                "inProgress",
-                                text[:200],
-                            )
+                elif method in {"item/started", "item/completed"}:
+                    kind = item.get("type")
+                    if not kind:
+                        continue
+                    completed = method == "item/completed"
+                    item_label = _ITEM_LABELS.get(kind, kind)
+                    label = f"{'Completed' if completed else 'Started'} {item_label}"
+                    if completed and kind == "agentMessage":
+                        text = item.get("text") or ""
+                        if text:
+                            all_messages.append(text)
+                            if item.get("phase") == "final_answer":
+                                final_messages.append(text)
+                            label = text[:200]
+                    if progress_cb:
+                        progress_cb(tid, turn_id, effective_model, effective_effort, "inProgress", label)
+                    if milestone_cb:
+                        milestone_cb(kind, label)
                 elif method == "turn/completed":
                     turn = params.get("turn") or {}
                     if turn_id and turn.get("id") and turn.get("id") != turn_id:
@@ -927,7 +1156,8 @@ class CodexAppServerClient:
                     }
         finally:
             with self._state_lock:
-                self._thread_queues.pop(tid, None)
+                if self._thread_queues.get(tid) is event_queue:
+                    self._thread_queues.pop(tid)
 
     def _try_interrupt(self, thread_id: str, turn_id: str | None) -> None:
         if not turn_id:
@@ -964,16 +1194,18 @@ class CodexAppServerClient:
             self.telemetry.update_call(call_id, thread_id=tid, model=m, reasoning_effort=e, progress_note=note)
 
         try:
-            res = self._execute_turn(
-                prompt=prompt,
-                cwd=target_cwd,
-                sandbox="read-only",
-                model=model,
-                reasoning_effort=reasoning_effort,
-                thread_id=thread_id,
-                timeout_sec=timeout_sec,
-                progress_cb=_on_progress,
-            )
+            with self._thread_turn_lock(thread_id):
+                res = self._execute_turn(
+                    prompt=prompt,
+                    cwd=target_cwd,
+                    sandbox="read-only",
+                    model=model,
+                    reasoning_effort=reasoning_effort,
+                    thread_id=thread_id,
+                    timeout_sec=timeout_sec,
+                    progress_cb=_on_progress,
+                    milestone_cb=lambda kind, label: self.telemetry.record_step(call_id, kind, label),
+                )
             self.telemetry.finish_call(
                 call_id,
                 status="completed",
@@ -1032,19 +1264,20 @@ class CodexAppServerClient:
                 progress_cb(tid, turn_id, m, e, st, note)
 
         try:
-            before_map = get_git_status_map(cwd)
-            result = self._execute_turn(
-                prompt=prompt,
-                cwd=cwd,
-                sandbox=sandbox,
-                model=model,
-                reasoning_effort=reasoning_effort,
-                thread_id=thread_id,
-                timeout_sec=timeout_sec,
-                progress_cb=_combined_progress,
-            )
-            delta = compute_git_delta(cwd, before_map)
-            result.update(delta)
+            with self._thread_turn_lock(thread_id):
+                before_map = get_git_status_map(cwd)
+                result = self._execute_turn(
+                    prompt=prompt,
+                    cwd=cwd,
+                    sandbox=sandbox,
+                    model=model,
+                    reasoning_effort=reasoning_effort,
+                    thread_id=thread_id,
+                    timeout_sec=timeout_sec,
+                    progress_cb=_combined_progress,
+                    milestone_cb=lambda kind, label: self.telemetry.record_step(call_id, kind, label),
+                )
+                result.update(compute_git_delta(cwd, before_map))
             self.telemetry.finish_call(
                 call_id,
                 status="completed",
@@ -1196,6 +1429,8 @@ class CodexAppServerClient:
                 raise ValueError("thread_id is required when action is 'close'.")
             with self._state_lock:
                 removed = self._threads.pop(thread_id, None)
+                if thread_id not in self._thread_lock_users:
+                    self._thread_locks.pop(thread_id, None)
             return {
                 "action": "close",
                 "thread_id": thread_id,
@@ -1205,9 +1440,9 @@ class CodexAppServerClient:
         if action == "reset":
             with self._lifecycle_lock:
                 self._terminate_proc_locked()
-            with self._state_lock:
-                cleared = len(self._threads)
-                self._threads.clear()
+                with self._state_lock:
+                    cleared = len(self._threads)
+                    self._clear_threads_locked()
             return {"action": "reset", "cleared_threads": cleared}
 
         raise ValueError("action must be one of: 'list', 'close', 'reset'.")

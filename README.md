@@ -18,13 +18,14 @@ Google Antigravity 的模型选择器不支持直接添加第三方 OpenAI 兼�
 
 **`antigravity-codex-mcp`** 通过标准 **MCP stdio + MCP Apps（SEP-1865）** 桥接层，让你在 Antigravity 中直接复用本机已登录的 OpenAI Codex：
 
-- **零外部 Python 依赖**：服务端纯 Python 标准库（3.11+，推荐 3.13），预打包单文件前端 UI（`ui/dist/*.html`），拉下来即用。
+- **零外部 Python 依赖**：服务端纯 Python 标准库（3.11+，推荐 3.13），预打包单文件前端 UI（`ui/dist/*.html`），拉下来即用；支持 `--doctor` 一键诊断本地环境。
 - **直接复用本机 Codex 登录态**：通过官方 `codex app-server --stdio` 协议运行，默认剥离 `OPENAI_API_KEY` / `CODEX_API_KEY`，直接走 `~/.codex` ChatGPT 订阅会话（也支持通过 `CODEX_ALLOW_API_KEY=1` 切换为 API Key）。
-- **自动发现 Windows / PATH 上的 Codex 可执行文件**：支持 `CODEX_BIN`、从 `~/.codex/config.toml` 解析 Windows Store 版路径、`Get-AppxPackage OpenAI.Codex`、`~/.codex/.sandbox-bin/codex.exe` 与 `PATH`，不再因为桌面端自动更新导致路径失效。
+- **跨平台自动发现 Codex 可执行文件**：Windows 支持 `CODEX_BIN`、`~/.codex/config.toml`、`Get-AppxPackage OpenAI.Codex`、`~/.codex/.sandbox-bin/codex.exe`；macOS / Linux 支持 `Codex.app`、Homebrew、`~/.local/bin` 与 `PATH`。
+- **工程健壮性与并发安全**：非阻塞 MCP stdio 工作池（异步状态查询与监控面板轮询不会被长耗时任务阻塞）、单线程 `thread_id` 串行锁、60 行 `stderr` 环形日志缓冲，以及支持脏工作区二次修改检测的精确 Git 指纹变更审计。
 - **专为 Orchestrator 编排模式打造**：
   - 支持同步读写（`codex_run_task`）、异步后台任务（`codex_start_task` / `codex_task_status` / `codex_cancel_task`）、只读二审/问答（`codex_ask`）以及 `thread_id` 多轮返工复用。
   - 每次返回都会显式标出实际使用的 **`model`**、**`reasoning_effort`**、**`sandbox`**、**`token_usage`**、**`changed_files`** 与 **`diff_stat`**。
-- **双端实时可视化（深浅主题自适应）**：每次调用在对话内渲染实时卡片，同时提供全局 **Codex Monitor** 监控面板。
+- **双端 Obsidian Prism 光学可视化（深浅主题自适应）**：每次调用在对话内渲染实时卡片，同时提供三标签全局 **Codex Monitor** 控制中心。
 
 ---
 
@@ -34,15 +35,16 @@ Google Antigravity 的模型选择器不支持直接添加第三方 OpenAI 兼�
 
 ![Codex Monitor Dark](./docs/images/dashboard-dark.png)
 
-可通过 Antigravity **右侧辅助面板 `+` 菜单**、**左侧边栏** 或调用 `codex_open_monitor` 打开，面板内部通过 `app`-only 工具 `codex_get_telemetry` 自动轮询（在途任务每 2.5s 刷新、空闲每 8s 刷新），**不额外消耗主模型 Token**：
+可通过 Antigravity **右侧辅助面板 `+` 菜单**、**左侧边栏** 或调用 `codex_open_monitor` 打开。面板支持 **无闪烁增量刷新**（保留展开行、搜索词与输入焦点），内部通过 `app`-only 工具轮询数据，**不额外消耗主模型 Token**：
 
-| 区域 | 说明 |
+| 标签 / 区域 | 说明 |
 | :--- | :--- |
-| **顶部状态栏** | 显示当前运行状态（`RUNNING (N)` / `READY`）、本机默认模型与推理等级（如 `default: gpt-6.2-sol / low`），以及手动 `Refresh` 与 `Clear History` 操作按钮。 |
-| **Live In-Flight Codex Calls** | 仅在有调用执行中时展示：实时显示正在调用的工具名、实际模型（如 `gpt-6.2-astra`）、推理等级（`high`）、沙箱模式、工作目录、Prompt 摘要、阶段进度及实时计时器；异步任务支持一键 `Cancel`。 |
-| **KPI 概览卡片（4 栏）** | 汇总展示 **今日 / 累计调用次数**、**总 Token 消耗与缓存命中率**、**成功率与平均耗时**、**最常使用的 Codex 模型**。 |
-| **Model Distribution** | 横向柱状图展示各个 Codex 模型（如 `gpt-6.2-sol`、`gpt-6.2-astra`、`gpt-6.1-sol`）的调用次数占比、Token 消耗及各推理等级（`low` / `medium` / `high` / `xhigh`）分布。 |
-| **Call History Timeline** | 支持按 `All` / `Task` / `Ask` / `Failed` 快速筛选历史调用；每行展示时间、状态、工具类型、精确模型与推理等级、改动文件数、Token 与耗时，点击任意行可展开查看 Prompt、Diff 统计、输出摘要和 `thread_id`。 |
+| **顶部状态栏** | 展示棱镜 SVG 标志、实时运行状态（`N running` / `Ready`），以及 `Auto / Paused` 自动刷新切换、`Refresh` 与 `Clear History` 按钮。 |
+| **`Overview`：Live In-Flight** | 实时显示在途调用的模型分色徽章、推理等级水晶点、工作目录、计时器、**实时阶段步骤里程碑**（如 `Thread ready → Edited file → pytest`）及异步 `Cancel` 按钮。 |
+| **`Overview`：KPI 卡片（4 栏）** | 汇总 **今日 / 累计调用与成功率**、**总 Token 与分段缓存命中条**、**Avg / P95 耗时**、**主力 Codex 模型**。 |
+| **`Overview`：7 天趋势与模型分布** | 内联 SVG **7-Day Activity & Token Trend** 双柱图 + 模型分色横向进度条及各推理等级分布统计。 |
+| **`Timeline`（历史与检视）** | 支持关键字搜索（Prompt / 模型 / 文件 / Thread ID）、模型筛选与类型过滤；展开可看 **彩色 Diff**、**可点击在侧栏直开的文件 Chip**，以及一键复制 Prompt / Thread ID。 |
+| **`Models & Threads`（管控台）** | 调用 `codex_app_models` 与 `codex_app_threads` 查看可用模型矩阵并管理活跃 `app-server` 线程（关闭单条会话或重置服务），零主模型 Token 消耗。 |
 
 ---
 
@@ -52,12 +54,12 @@ Google Antigravity 的模型选择器不支持直接添加第三方 OpenAI 兼�
 
 每次模型调用 `codex_ask`、`codex_run_task`、`codex_start_task` 或 `codex_task_status` 时，都会在当前对话步骤内直接渲染该卡片：
 
-- **执行中状态**：显示棱镜流光顶条与 `RUNNING` 脉冲状态、目标模型/推理等级、工作目录和实时毫秒/秒计时器，让你在执行过程中即可确认当前是否调用了 Codex 以及所用模型。
+- **执行中状态**：棱镜流光顶条 + `RUNNING` 脉冲状态、模型分色徽章、推理水晶点、工作目录与实时计时器。
 - **完成后状态**：
-  - 顶部徽章直观标出最终解析的 **`model`**（如 `gpt-6.2-sol`）、**`reasoning_effort`**（如 `medium`）、**`sandbox`**（`workspace-write` / `readOnly`）以及总耗时。
-  - **Token Vial 进度条**：分段可视化 Cached Input（青色）、Uncached Input（靛蓝）与 Output（翠绿）占比。
-  - **改动文件 Chips**：自动对比任务前后 `git status --porcelain`，直接列出被新增/修改的文件路径（`M` / `A`）。
-  - **Details 折叠区**：展开可查看完整 `thread_id`、`git diff --stat` 与 Codex 输出摘要。
+  - 顶部徽章直观标出最终解析的 **`model`**（按 `astra` / `sol` / `terra` / `luna` 系列着色）、**推理水晶刻度（1~6 颗）**、**`sandbox`** 与总耗时。
+  - **Token Vial 进度条**：分段可视化 Cached Input / Uncached Input / Output 占比，并附带缓存命中率徽章。
+  - **可点击改动文件 Chips**：自动对比任务前后文件指纹（即使工作区原有未提交修改也能精确识别），点击 Chip 可直接在 Antigravity 侧栏打开对应源码文件（不支持时自动复制到剪贴板）。
+  - **3 标签折叠详情区**：切换 `Summary`（输出摘要）、`Diff`（红/绿着色 diff 统计）与 `Meta`（含一键复制 `Thread ID`）。
 
 ---
 
@@ -136,11 +138,19 @@ git clone https://github.com/poliucode/antigravity-codex-mcp.git
         "codex_manage_threads": { "approval_mode": "approve" },
         "codex_open_monitor": { "approval_mode": "approve" },
         "codex_get_telemetry": { "approval_mode": "approve" },
-        "codex_clear_telemetry": { "approval_mode": "approve" }
+        "codex_clear_telemetry": { "approval_mode": "approve" },
+        "codex_app_models": { "approval_mode": "approve" },
+        "codex_app_threads": { "approval_mode": "approve" }
       }
     }
   }
 }
+```
+
+运行环境自检，确认 Python、Codex 可执行文件、登录态与 UI bundle 均就绪：
+
+```powershell
+python run_server.py --doctor
 ```
 
 ### 3. 开启 Orchestrator 自主分派（推荐）
@@ -166,8 +176,10 @@ git clone https://github.com/poliucode/antigravity-codex-mcp.git
 | `codex_cancel_task` | 任务控制 | Model + App | 中断运行中的异步任务 |
 | `codex_manage_threads` | 会话管理 | Model | 查看活跃 `thread_id`、关闭或重置 `app-server` 进程 |
 | `codex_open_monitor` | Dashboard | Model + Aux/Sidebar | 打开 Codex Monitor 监控面板 |
-| `codex_get_telemetry` | 数据拉取 | App-only | 供监控面板轮询实时在途调用、统计与历史记录 |
+| `codex_get_telemetry` | 数据拉取 | App-only | 供监控面板轮询实时在途调用、7 天趋势、统计与历史记录 |
 | `codex_clear_telemetry` | 数据清理 | App-only | 清空本地持久化遥测记录 |
+| `codex_app_models` | 模型列表 | App-only | 供 `Models & Threads` 面板读取本机 Codex 模型矩阵 |
+| `codex_app_threads` | 线程管控 | App-only | 供 `Models & Threads` 面板列出、关闭或重置 `app-server` 线程 |
 
 UI 资源：
 - `ui://codex/card.html`（`text/html;profile=mcp-app`）

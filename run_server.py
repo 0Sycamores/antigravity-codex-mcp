@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import sys
+import threading
 from typing import Any
 
 from codex_client import CodexAppServerClient
 
 
-SERVER_INFO = {"name": "codex-mcp", "version": "1.1.0"}
+SERVER_INFO = {"name": "codex-mcp", "version": "1.2.0"}
 
 CARD_URI = "ui://codex/card.html"
 DASHBOARD_URI = "ui://codex/dashboard.html"
@@ -266,11 +268,19 @@ TOOLS: list[dict[str, Any]] = [
     },
 ]
 
+for public_name, app_name in (("codex_list_models", "codex_app_models"), ("codex_manage_threads", "codex_app_threads")):
+    public_tool = next(tool for tool in TOOLS if tool["name"] == public_name)
+    TOOLS.append({**public_tool, "name": app_name, "_meta": {"ui": {"visibility": ["app"]}}})
+
+
+_STDOUT_LOCK = threading.Lock()
+
 
 def _write_stdout(message: dict[str, Any]) -> None:
     payload = (json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8")
-    sys.stdout.buffer.write(payload)
-    sys.stdout.buffer.flush()
+    with _STDOUT_LOCK:
+        sys.stdout.buffer.write(payload)
+        sys.stdout.buffer.flush()
 
 
 def _bound_structured_content(data: dict[str, Any]) -> dict[str, Any]:
@@ -286,13 +296,13 @@ def _bound_structured_content(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _format_tool_output(tool_name: str, data: dict[str, Any]) -> str:
-    if tool_name == "codex_list_models":
+    if tool_name in {"codex_list_models", "codex_app_models"}:
         header = (
             f"[Codex Default Model: {data.get('configured_default_model') or 'unknown'} | "
             f"Default Reasoning: {data.get('configured_default_reasoning_effort') or 'unknown'} | "
             f"Binary: {data.get('codex_exe')}]"
         )
-    elif tool_name == "codex_manage_threads":
+    elif tool_name in {"codex_manage_threads", "codex_app_threads"}:
         header = f"[Codex Threads Action: {data.get('action')}]"
     elif tool_name in {"codex_open_monitor", "codex_get_telemetry"}:
         stats = data.get("stats") or {}
@@ -330,7 +340,7 @@ def _read_ui_resource(uri: str) -> str:
 
 
 def _call_tool(client: CodexAppServerClient, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    if name == "codex_list_models":
+    if name in {"codex_list_models", "codex_app_models"}:
         return client.list_models()
     if name == "codex_ask":
         return client.ask(
@@ -365,7 +375,7 @@ def _call_tool(client: CodexAppServerClient, name: str, args: dict[str, Any]) ->
         return client.task_status(job_id=args["job_id"])
     if name == "codex_cancel_task":
         return client.cancel_task(job_id=args["job_id"])
-    if name == "codex_manage_threads":
+    if name in {"codex_manage_threads", "codex_app_threads"}:
         return client.manage_threads(
             action=args["action"],
             thread_id=args.get("thread_id"),
@@ -425,38 +435,52 @@ def handle_message(client: CodexAppServerClient, message: dict[str, Any]) -> dic
     raise LookupError(f"Unknown MCP method: {method}")
 
 
-def main() -> None:
+def _dispatch_request(client: CodexAppServerClient, message: dict[str, Any]) -> None:
+    reply: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"]}
+    try:
+        reply["result"] = handle_message(client, message)
+    except LookupError as exc:
+        reply["error"] = {"code": -32601, "message": str(exc)}
+    except ValueError as exc:
+        reply["error"] = {"code": -32602, "message": str(exc)}
+    except Exception as exc:
+        reply["error"] = {"code": -32603, "message": f"CodexMCP internal error: {exc}"}
+    _write_stdout(reply)
+
+
+def main(argv: list[str] | None = None) -> int:
     client = CodexAppServerClient()
-    for raw_line in sys.stdin.buffer:
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            message = json.loads(line.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            _write_stdout(
-                {
-                    "jsonrpc": "2.0",
-                    "id": None,
-                    "error": {"code": -32700, "message": "Invalid JSON."},
-                }
-            )
-            continue
+    if "--doctor" in (sys.argv[1:] if argv is None else argv):
+        report = client.run_doctor()
+        print(json.dumps(report, indent=2))
+        return 0 if report["ok"] else 1
 
-        if not isinstance(message, dict) or "id" not in message:
-            continue
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="mcp-worker") as pool:
+        for raw_line in sys.stdin.buffer:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                message = json.loads(line.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                _write_stdout(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": None,
+                        "error": {"code": -32700, "message": "Invalid JSON."},
+                    }
+                )
+                continue
 
-        reply: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"]}
-        try:
-            reply["result"] = handle_message(client, message)
-        except LookupError as exc:
-            reply["error"] = {"code": -32601, "message": str(exc)}
-        except ValueError as exc:
-            reply["error"] = {"code": -32602, "message": str(exc)}
-        except Exception as exc:
-            reply["error"] = {"code": -32603, "message": f"CodexMCP internal error: {exc}"}
-        _write_stdout(reply)
+            if not isinstance(message, dict) or "id" not in message:
+                continue
+
+            if message.get("method") == "tools/call":
+                pool.submit(_dispatch_request, client, message)
+            else:
+                _dispatch_request(client, message)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
