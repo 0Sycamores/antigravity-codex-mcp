@@ -112,7 +112,7 @@ flowchart LR
 ### 2. 克隆仓库并注册 MCP
 
 ```powershell
-git clone https://github.com/Saln137/antigravity-codex-mcp.git
+git clone https://github.com/poliucode/antigravity-codex-mcp.git
 ```
 
 打开你的 Antigravity 全局 MCP 配置文件 `~/.gemini/config/mcp_config.json`，参考 [examples/mcp_config.json](./examples/mcp_config.json) 添加 `"codex"` 服务（将路径替换为实际克隆路径）：
