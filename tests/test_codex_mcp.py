@@ -21,6 +21,7 @@ if str(MCP_DIR) not in sys.path:
     sys.path.insert(0, str(MCP_DIR))
 
 import codex_client
+import codex_mcp.client as codex_mcp_client
 import run_server
 
 
@@ -55,8 +56,8 @@ class TestCodexDiscoveryAndConfig(unittest.TestCase):
 
             with (
                 mock.patch.dict(os.environ, {"CODEX_BIN": ""}),
-                mock.patch("codex_client.sys.platform", "win32"),
-                mock.patch("codex_client.os.path.isfile", side_effect=lambda p: os.path.normpath(p) == expected_exe),
+                mock.patch("codex_mcp.discovery.sys.platform", "win32"),
+                mock.patch("codex_mcp.discovery.os.path.isfile", side_effect=lambda p: os.path.normpath(p) == expected_exe),
             ):
                 resolved = codex_client.find_codex_exe(
                     None,
@@ -75,10 +76,10 @@ class TestCodexDiscoveryAndConfig(unittest.TestCase):
         for platform, expected in cases:
             with (
                 self.subTest(platform=platform, expected=expected),
-                mock.patch("codex_client.sys.platform", platform),
+                mock.patch("codex_mcp.discovery.sys.platform", platform),
                 mock.patch.dict(os.environ, {"CODEX_BIN": ""}),
-                mock.patch("codex_client.shutil.which", return_value=None),
-                mock.patch("codex_client.os.path.isfile", side_effect=lambda path: path == expected),
+                mock.patch("codex_mcp.discovery.shutil.which", return_value=None),
+                mock.patch("codex_mcp.discovery.os.path.isfile", side_effect=lambda path: path == expected),
             ):
                 appx_location_fn = mock.Mock()
                 actual = codex_client.find_codex_exe(appx_location_fn=appx_location_fn)
@@ -350,7 +351,7 @@ class TestAppServerClient(unittest.TestCase):
         popen = subprocess.Popen
         script = "import sys\nfor i in range(80): print(f'diagnostic {i:02}', file=sys.stderr)"
         self.client._threads["stale"] = {"thread_id": "stale"}
-        with mock.patch.object(codex_client.subprocess, "Popen",
+        with mock.patch.object(codex_mcp_client.subprocess, "Popen",
                                side_effect=lambda args, **kwargs: popen([sys.executable, "-c", script], **kwargs)):
             with self.assertRaises(RuntimeError) as error:
                 self.client.ensure_started()
@@ -369,7 +370,7 @@ class TestAppServerClient(unittest.TestCase):
             "models": [{"id": "test-model"}],
         }
         with (
-            mock.patch.object(codex_client, "__file__", str(Path(self.tmp) / "codex_client.py")),
+            mock.patch.object(codex_mcp_client, "_PROJECT_ROOT", Path(self.tmp)),
             mock.patch.object(self.client, "ensure_started") as ensure_started,
             mock.patch.object(self.client, "list_models", return_value=models) as list_models,
         ):
@@ -391,6 +392,10 @@ class TestAppServerClient(unittest.TestCase):
         self.assertEqual(report["model_count"], 1)
         self.assertEqual(report["ui_bundles"]["card"]["size_bytes"], 4)
         self.assertEqual(report["ui_bundles"]["dashboard"]["size_bytes"], 9)
+        self.assertEqual(report["protocol"], "codex app-server --stdio")
+        self.assertTrue(report["official_binary"])
+        self.assertFalse(report["external_proxy"])
+        self.assertEqual(report["auth_mode"], "chatgpt_official")
 
 
 class TestMcpFramingAndApps(unittest.TestCase):
@@ -401,7 +406,7 @@ class TestMcpFramingAndApps(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
         )
         self.assertEqual(init_res["protocolVersion"], "2025-03-26")
-        self.assertEqual(init_res["serverInfo"]["version"], "1.2.0")
+        self.assertEqual(init_res["serverInfo"]["version"], codex_client.__version__)
         self.assertEqual(init_res["capabilities"], {"tools": {}, "resources": {}})
 
         tools_res = run_server.handle_message(
@@ -422,12 +427,15 @@ class TestMcpFramingAndApps(unittest.TestCase):
                 "codex_open_monitor",
                 "codex_get_telemetry",
                 "codex_clear_telemetry",
+                "codex_app_health",
                 "codex_app_models",
                 "codex_app_threads",
             ],
         )
-        self.assertEqual(by_name["codex_ask"]["_meta"]["ui"]["resourceUri"], run_server.CARD_URI)
-        self.assertEqual(by_name["codex_run_task"]["_meta"]["ui"]["resourceUri"], run_server.CARD_URI)
+        self.assertNotIn("_meta", by_name["codex_ask"])
+        self.assertNotIn("_meta", by_name["codex_run_task"])
+        self.assertNotIn("_meta", by_name["codex_start_task"])
+        self.assertNotIn("_meta", by_name["codex_task_status"])
         self.assertEqual(by_name["codex_open_monitor"]["_meta"]["ui"]["resourceUri"], run_server.DASHBOARD_URI)
         self.assertEqual(
             [ep["type"] for ep in by_name["codex_open_monitor"]["_meta"]["com.google.antigravity/ui"]["entrypoints"]],
@@ -444,16 +452,18 @@ class TestMcpFramingAndApps(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 3, "method": "resources/list", "params": {}},
         )
         uris = [r["uri"] for r in res_list["resources"]]
-        self.assertEqual(uris, [run_server.CARD_URI, run_server.DASHBOARD_URI])
+        self.assertEqual(uris, [run_server.DASHBOARD_URI])
 
     def test_app_tools_dispatch_and_format_output(self) -> None:
         client = mock.Mock()
         client.list_models.return_value = {"models": [], "configured_default_model": "test-model"}
         client.manage_threads.return_value = {"action": "close", "closed": True}
+        client.run_doctor.return_value = {"ok": True, "protocol": "codex app-server --stdio", "auth_mode": "chatgpt_official"}
         for name, arguments, data, header in (
             ("codex_app_models", {}, client.list_models.return_value, "[Codex Default Model: test-model"),
             ("codex_app_threads", {"action": "close", "thread_id": "th-1"}, client.manage_threads.return_value,
              "[Codex Threads Action: close]"),
+            ("codex_app_health", {}, client.run_doctor.return_value, "[Codex Health: OK | Protocol: codex app-server --stdio"),
         ):
             with self.subTest(name=name):
                 result = run_server.handle_message(client, {
@@ -463,6 +473,7 @@ class TestMcpFramingAndApps(unittest.TestCase):
                 self.assertTrue(result["content"][0]["text"].startswith(header))
         client.list_models.assert_called_once_with()
         client.manage_threads.assert_called_once_with(action="close", thread_id="th-1")
+        client.run_doctor.assert_called_once_with()
 
     def test_doctor_cli_prints_json_and_returns_health_status(self) -> None:
         for ok in (True, False):

@@ -9,10 +9,10 @@ import sys
 import threading
 from typing import Any
 
-from codex_client import CodexAppServerClient
+from codex_mcp import CodexAppServerClient, __version__
 
 
-SERVER_INFO = {"name": "codex-mcp", "version": "1.2.0"}
+SERVER_INFO = {"name": "codex-mcp", "version": __version__}
 
 CARD_URI = "ui://codex/card.html"
 DASHBOARD_URI = "ui://codex/dashboard.html"
@@ -22,16 +22,9 @@ MAX_STRUCTURED_BYTES = 512 * 1024
 
 RESOURCES: list[dict[str, Any]] = [
     {
-        "uri": CARD_URI,
-        "name": "Codex Call Card",
-        "description": "Inline Obsidian Prism call card showing Codex model, reasoning effort, tokens, and changed files.",
-        "mimeType": MIME_MCP_APP,
-        "_meta": {"ui": {"prefersBorder": False}},
-    },
-    {
         "uri": DASHBOARD_URI,
         "name": "Codex Monitor",
-        "description": "Live dashboard for active and historical local Codex model calls, token usage, and diffs.",
+        "description": "Right-pane live dashboard for local official Codex calls, 3D particle activity orb, token usage, and diffs.",
         "mimeType": MIME_MCP_APP,
         "_meta": {"ui": {"prefersBorder": False}},
     },
@@ -84,7 +77,6 @@ TOOLS: list[dict[str, Any]] = [
             "destructiveHint": False,
             "openWorldHint": True,
         },
-        "_meta": {"ui": {"resourceUri": CARD_URI}},
     },
     {
         "name": "codex_run_task",
@@ -120,7 +112,6 @@ TOOLS: list[dict[str, Any]] = [
             "destructiveHint": False,
             "openWorldHint": True,
         },
-        "_meta": {"ui": {"resourceUri": CARD_URI}},
     },
     {
         "name": "codex_start_task",
@@ -154,7 +145,6 @@ TOOLS: list[dict[str, Any]] = [
             "destructiveHint": False,
             "openWorldHint": True,
         },
-        "_meta": {"ui": {"resourceUri": CARD_URI}},
     },
     {
         "name": "codex_task_status",
@@ -172,7 +162,6 @@ TOOLS: list[dict[str, Any]] = [
             "destructiveHint": False,
             "openWorldHint": False,
         },
-        "_meta": {"ui": {"resourceUri": CARD_URI}},
     },
     {
         "name": "codex_cancel_task",
@@ -266,6 +255,21 @@ TOOLS: list[dict[str, Any]] = [
         },
         "_meta": {"ui": {"visibility": ["app"]}},
     },
+    {
+        "name": "codex_app_health",
+        "description": "App-only tool: inspect official local Codex protocol health, auth mode, binary path, and UI bundle status.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "openWorldHint": False,
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
 ]
 
 for public_name, app_name in (("codex_list_models", "codex_app_models"), ("codex_manage_threads", "codex_app_threads")):
@@ -314,6 +318,9 @@ def _format_tool_output(tool_name: str, data: dict[str, Any]) -> str:
         )
     elif tool_name == "codex_clear_telemetry":
         header = "[Codex Telemetry Cleared]"
+    elif tool_name == "codex_app_health":
+        status = "OK" if data.get("ok") else "DEGRADED"
+        header = f"[Codex Health: {status} | Protocol: {data.get('protocol') or 'official'} | Auth: {data.get('auth_mode') or 'unknown'}]"
     else:
         model = data.get("model") or "unknown"
         effort = data.get("reasoning_effort") or "unknown"
@@ -321,7 +328,8 @@ def _format_tool_output(tool_name: str, data: dict[str, Any]) -> str:
         thread_id = data.get("thread_id") or "pending"
         header = f"[Codex Model: {model} | Reasoning: {effort} | Sandbox: {sandbox} | Thread: {thread_id}]"
 
-    return f"{header}\n{json.dumps(data, ensure_ascii=False, indent=2)}"
+    compact = {k: v for k, v in data.items() if k != "steps"}
+    return f"{header}\n{json.dumps(compact, ensure_ascii=False, separators=(',', ':'))}"
 
 
 def _read_ui_resource(uri: str) -> str:
@@ -384,6 +392,8 @@ def _call_tool(client: CodexAppServerClient, name: str, args: dict[str, Any]) ->
         return client.get_telemetry(limit=int(args.get("limit") or 60))
     if name == "codex_clear_telemetry":
         return client.clear_telemetry()
+    if name == "codex_app_health":
+        return client.run_doctor()
     raise LookupError(f"Unknown tool: {name}")
 
 

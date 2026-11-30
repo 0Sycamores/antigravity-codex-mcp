@@ -5,15 +5,16 @@ import {
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
 import { unknown as unknownResult } from "zod/v4-mini";
+import { getLang, t } from "./i18n.js";
 
-export const PRISM_SVG = `<svg class="prism-logo" viewBox="0 0 32 32" aria-hidden="true">
-  <path d="M16 2 30 27 16 30 2 27Z" fill="#15142a" stroke="#8b7fb9" stroke-linejoin="round"/>
-  <path d="M16 2 16 20 2 27Z" fill="#38305d"/>
-  <path d="M16 2 30 27 16 20Z" fill="#201c39"/>
-  <path d="M2 27 16 20 16 30Z" fill="#4b679c"/>
-  <path d="M16 20 30 27 16 30Z" fill="#684a8c"/>
-  <path d="M16 2v18L2 27m14-7 14 7" fill="none" stroke="#b3a1ef" stroke-opacity=".7"/>
-  <path d="m16 20 0 10" stroke="#80dce9" stroke-opacity=".8"/>
+export const CODEX_MARK_SVG = `<svg class="brand-logo" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+  <rect x="2.5" y="2.5" width="19" height="19" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.32" stroke-width="1.3"/>
+  <path d="M8.5 9.2 11.8 12l-3.3 2.8M12.8 14.8h3.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`;
+
+export const SHIELD_SVG = `<svg class="icon-xs" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+  <path d="M8 1.6 13 3.7v3.8c0 3.2-2.1 5.6-5 6.9-2.9-1.3-5-3.7-5-6.9V3.7L8 1.6Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+  <path d="m5.8 8.1 1.5 1.5 3-3.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`;
 
 export interface TokenUsage {
@@ -153,6 +154,25 @@ export interface ThreadListPayload {
   }[];
 }
 
+export interface HealthPayload {
+  ok: boolean;
+  server_version?: string;
+  python_version?: string;
+  protocol?: string;
+  official_binary?: boolean;
+  external_proxy?: boolean;
+  telemetry_storage?: string;
+  auth_mode?: string;
+  codex_exe?: string | null;
+  user_agent?: string | null;
+  account?: { type?: string | null; plan_type?: string | null };
+  configured_default_model?: string | null;
+  configured_default_reasoning_effort?: string | null;
+  model_count?: number;
+  ui_bundles?: Record<string, { path: string; exists: boolean; size_bytes: number }>;
+  errors?: string[];
+}
+
 export function escapeHtml(value: unknown): string {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -186,6 +206,10 @@ export function shortCwd(cwd?: string | null): string {
   return `…/${parts.slice(-2).join("/")}`;
 }
 
+export function formatClockTime(timestamp: string): string {
+  return timestamp.match(/T(\d\d:\d\d:\d\d)/)?.[1] || timestamp;
+}
+
 export function applyThemeFromContext(ctx: McpUiHostContext | undefined): void {
   if (!ctx) return;
   if (ctx.theme) {
@@ -195,6 +219,10 @@ export function applyThemeFromContext(ctx: McpUiHostContext | undefined): void {
   if (ctx.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables);
   }
+}
+
+export function bindThemeLifecycle(app: App): void {
+  app.onhostcontextchanged = (ctx) => applyThemeFromContext(ctx);
 }
 
 export function extractStructuredPayload<T = Record<string, any>>(toolResult: any): T | null {
@@ -216,24 +244,25 @@ export function extractStructuredPayload<T = Record<string, any>>(toolResult: an
   }
 }
 
-export function bindThemeLifecycle(app: App): void {
-  app.onhostcontextchanged = (ctx) => applyThemeFromContext(ctx);
-}
-
-export function modelTierClass(model?: string | null): string {
-  const family = model?.toLowerCase().match(/\b(astra|sol|terra|luna)\b/)?.[1];
-  return `tier-${family || "neutral"}`;
+export function renderLangButton(): string {
+  const lang = getLang();
+  return `<button type="button" class="btn btn-subtle" data-toggle-lang aria-label="Switch language">${lang === "zh" ? "EN" : "中文"}</button>`;
 }
 
 export function renderModelBadge(model?: string | null): string {
-  return `<span class="pill pill-mono pill-model ${modelTierClass(model)}">${escapeHtml(model || "default")}</span>`;
+  return `<span class="pill pill-mono pill-model">${escapeHtml(model || "default")}</span>`;
 }
 
 const effortLevels = ["low", "medium", "high", "xhigh", "max", "ultra"];
 
 export function renderEffortPips(effort?: string | null, count?: number): string {
   const level = effortLevels.indexOf(effort?.toLowerCase() ?? "") + 1;
-  return `<span class="pill effort">${level ? `<span class="effort-pips" aria-hidden="true">${'<i></i>'.repeat(level)}</span>` : ""}${escapeHtml(effort || "default")}${count === undefined ? "" : ` · ${formatTokens(count)}`}</span>`;
+  const bars = level
+    ? `<span class="effort-bars" aria-hidden="true">${[1, 2, 3, 4]
+        .map((i) => `<i class="${i <= Math.min(4, level) ? "on" : ""}" style="height:${4 + i * 2}px"></i>`)
+        .join("")}</span>`
+    : "";
+  return `<span class="pill pill-effort">${escapeHtml(effort || "default")}${bars}${count === undefined ? "" : ` · ${formatTokens(count)}`}</span>`;
 }
 
 export function renderColorizedDiff(diffStat: string): string {
@@ -241,10 +270,11 @@ export function renderColorizedDiff(diffStat: string): string {
     const stat = line.match(/^(.*?)(\s+\|\s+)(.*)$/);
     const kind = line.startsWith("+") ? "diff-plus" : line.startsWith("-") ? "diff-minus" : "";
     if (kind) return `<span class="${kind}">${escapeHtml(line)}</span>`;
-    const color = (value: string) => escapeHtml(value).replace(
-      /\++|\u2212+|-+|\d+\s+(?:insertions?|deletions?)\([+-]\)/g,
-      (match) => `<span class="${/[+]/.test(match) ? "diff-plus" : "diff-minus"}">${match}</span>`,
-    );
+    const color = (value: string) =>
+      escapeHtml(value).replace(
+        /\++|\u2212+|-+|\d+\s+(?:insertions?|deletions?)\([+-]\)/g,
+        (match) => `<span class="${/[+]/.test(match) ? "diff-plus" : "diff-minus"}">${match}</span>`,
+      );
     return stat
       ? `<span class="diff-path">${escapeHtml(stat[1])}</span>${escapeHtml(stat[2])}${color(stat[3])}`
       : color(line);
@@ -255,7 +285,7 @@ export function renderColorizedDiff(diffStat: string): string {
 type VialUsage = Pick<TokenUsage, "input_tokens" | "cached_input_tokens" | "output_tokens">;
 
 export function cacheHitRate(usage: VialUsage): number {
-  return usage.input_tokens > 0 ? 100 * usage.cached_input_tokens / usage.input_tokens : 0;
+  return usage.input_tokens > 0 ? (100 * usage.cached_input_tokens) / usage.input_tokens : 0;
 }
 
 export function renderTokenVial(usage: VialUsage): string {
@@ -263,45 +293,84 @@ export function renderTokenVial(usage: VialUsage): string {
   const input = Math.max(0, (usage.input_tokens || 0) - cached);
   const output = Math.max(0, usage.output_tokens || 0);
   const total = Math.max(1, cached + input + output);
-  const label = `Cached ${formatTokens(cached)} · Uncached input ${formatTokens(input)} · Output ${formatTokens(output)}`;
-  return `<div class="vial-track" role="img" aria-label="${label}" title="${label}">
-    <span class="vial-seg-cached" style="width:${100 * cached / total}%"></span>
-    <span class="vial-seg-input" style="width:${100 * input / total}%"></span>
-    <span class="vial-seg-output" style="width:${100 * output / total}%"></span>
+  const label = `${t("tokensCached")} ${formatTokens(cached)} · ${t("tokensInput")} ${formatTokens(input)} · ${t("tokensOutput")} ${formatTokens(output)}`;
+  return `<div class="vial-track" role="img" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
+    <span class="vial-seg-cached" style="width:${(100 * cached) / total}%"></span>
+    <span class="vial-seg-input" style="width:${(100 * input) / total}%"></span>
+    <span class="vial-seg-output" style="width:${(100 * output) / total}%"></span>
   </div>`;
 }
 
 export function renderTokenBreakdown(usage?: TokenUsage | null): string {
-  if (!usage) return "Token usage unavailable";
+  if (!usage) return `<span class="muted">${escapeHtml(t("tokensUnavailable"))}</span>`;
   return [
-    ["Total", usage.total_tokens], ["Input", usage.input_tokens],
-    ["Cached input", usage.cached_input_tokens], ["Output", usage.output_tokens],
-    ["Reasoning output", usage.reasoning_output_tokens],
-  ].map(([label, tokens]) => `<span>${label} <b>${Number(tokens ?? 0).toLocaleString()}</b></span>`).join("");
+    [t("tokensTotal"), usage.total_tokens],
+    [t("tokensInput"), usage.input_tokens],
+    [t("tokensCached"), usage.cached_input_tokens],
+    [t("tokensOutput"), usage.output_tokens],
+    [t("tokensReasoning"), usage.reasoning_output_tokens],
+  ]
+    .map(([label, tokens]) => `<span>${escapeHtml(label)} <b class="mono tabular">${Number(tokens ?? 0).toLocaleString()}</b></span>`)
+    .join("");
+}
+
+function splitFilePath(fullPath: string): { dir: string; name: string } {
+  const normalized = fullPath.replaceAll("\\", "/");
+  const idx = normalized.lastIndexOf("/");
+  if (idx === -1) return { dir: "", name: normalized };
+  return { dir: normalized.slice(0, idx + 1), name: normalized.slice(idx + 1) };
+}
+
+function fileStatusTone(status: string): string {
+  const s = status.toUpperCase();
+  if (s.includes("A") || s === "??") return "fs-add";
+  if (s.includes("D")) return "fs-del";
+  return "fs-mod";
 }
 
 export function renderFileChips(files?: ChangedFile[]): string {
   if (!files?.length) return "";
-  return `<div class="chips">${files.map(({ path, status }) => `
-    <button type="button" class="file-chip" data-file="${escapeHtml(path)}" title="Open ${escapeHtml(path)}">
-      <span class="file-status">${escapeHtml(status)}</span>${escapeHtml(path)}
-    </button>`).join("")}</div>`;
+  return `<div class="chips">${files
+    .map(({ path, status }) => {
+      const { dir, name } = splitFilePath(path);
+      const badge = status === "??" ? "A" : status.slice(0, 1).toUpperCase() || "M";
+      return `<button type="button" class="file-chip" data-file="${escapeHtml(path)}" title="${escapeHtml(t("openFileTitle", { path }))}">
+        <span class="file-badge ${fileStatusTone(status)}">${escapeHtml(badge)}</span>
+        <span class="file-path">${dir ? `<span class="file-dir">${escapeHtml(dir)}</span>` : ""}<span class="file-name">${escapeHtml(name)}</span></span>
+      </button>`;
+    })
+    .join("")}</div>`;
+}
+
+export function renderStepsStrip(steps?: CallStep[], maxCount = 4): string {
+  if (!steps?.length) return "";
+  const shown = steps.slice(-maxCount);
+  return `<div class="steps-strip">${shown
+    .map(
+      (step, i) => `
+      ${i > 0 ? '<span class="step-arrow" aria-hidden="true">→</span>' : ""}
+      <span class="step-pill ${i === shown.length - 1 ? "is-latest" : ""}" title="${escapeHtml(step.kind)}">
+        <time class="step-time mono tabular" datetime="${escapeHtml(step.ts)}">${escapeHtml(formatClockTime(step.ts))}</time>
+        <span>${escapeHtml(step.label)}</span>
+      </span>`,
+    )
+    .join("")}</div>`;
 }
 
 let toastTimer: number | undefined;
 
 export function showToast(message: string, persist = false): void {
-  let toast = document.getElementById("prism-toast");
+  let toast = document.getElementById("fg-toast");
   if (!toast) {
     toast = document.createElement("div");
-    toast.id = "prism-toast";
+    toast.id = "fg-toast";
     toast.setAttribute("role", "status");
     document.body.append(toast);
   }
   window.clearTimeout(toastTimer);
   toast.hidden = false;
   toast.textContent = message;
-  if (!persist) toastTimer = window.setTimeout(() => { toast.hidden = true; }, 3200);
+  if (!persist) toastTimer = window.setTimeout(() => { toast.hidden = true; }, 3000);
 }
 
 async function copyText(text: string): Promise<void> {
@@ -329,9 +398,9 @@ async function copyText(text: string): Promise<void> {
 export async function copyWithFeedback(text: string, label: string): Promise<void> {
   try {
     await copyText(text);
-    showToast(`${label} copied`);
+    showToast(t("copied", { label }));
   } catch {
-    showToast(`Clipboard unavailable. ${label}: ${text}`, true);
+    showToast(t("clipboardUnavailable", { label, value: text }), true);
   }
 }
 
@@ -343,16 +412,19 @@ function resolveFile(cwd: string, relPath: string): { uri: string; path: string 
   if (!absolute.test(file) && !absolute.test(slash(cwd))) return null;
   const drive = /^[a-z]:\//i.test(full);
   const unc = full.startsWith("//");
-  const encoded = full.split("/").map((part, i) =>
-    drive && i === 0 ? part : encodeURIComponent(part),
-  ).join("/");
+  const encoded = full
+    .split("/")
+    .map((part, i) => (drive && i === 0 ? part : encodeURIComponent(part)))
+    .join("/");
   const url = new URL(`file:${drive ? "///" : unc ? "" : "//"}${encoded}`);
   const path = decodeURIComponent(url.pathname);
   return {
     uri: url.href,
-    path: drive ? path.slice(1).replaceAll("/", "\\") : unc
-      ? `\\\\${url.host}${path.replaceAll("/", "\\")}`
-      : path,
+    path: drive
+      ? path.slice(1).replaceAll("/", "\\")
+      : unc
+        ? `\\\\${url.host}${path.replaceAll("/", "\\")}`
+        : path,
   };
 }
 
@@ -367,257 +439,233 @@ export async function openFileInAuxPane(app: App, cwd: string, relPath: string):
         method: "com.google.antigravity/toggle-aux-pane",
         params: { tabType: "fileView", uri: file.uri },
       };
-      // The vendor method is outside the SDK's standard AppRequest union.
-      const result = await app.request(request as unknown as Parameters<App["request"]>[0], auxPaneResult, { timeout: 2500 });
+      const result = await app.request(request as unknown as Parameters<App["request"]>[0], auxPaneResult, {
+        timeout: 2500,
+      });
       if (result && typeof result === "object" && "success" in result && result.success === false) {
         throw new Error("File view unavailable");
       }
-      showToast("Opened in file view");
+      showToast(t("openedFileView"));
       return;
     }
   } catch {
-    // Hosts without the vendor method can still use the file path.
+    // Hosts without the vendor method fall back to copying the file path.
   }
-  await copyWithFeedback(file?.path || relPath, "File path");
+  await copyWithFeedback(file?.path || relPath, "Path");
 }
 
-export const PRISM_BASE_CSS = `
+export const FROSTED_BASE_CSS = `
 :root {
-  --prism-bg: var(--color-background-primary, #f7f8fb);
-  --prism-surface: var(--color-background-secondary, rgba(255, 255, 255, 0.88));
-  --prism-surface-muted: var(--color-background-tertiary, rgba(241, 245, 249, 0.9));
-  --prism-text: var(--color-text-primary, #111827);
-  --prism-text-muted: var(--color-text-secondary, #4b5563);
-  --prism-text-subtle: var(--color-text-tertiary, #6b7280);
-  --prism-border: var(--color-border-primary, rgba(15, 23, 42, 0.1));
-  --prism-accent-info: var(--color-text-info, #2563eb);
-  --prism-accent-ok: var(--color-text-success, #059669);
-  --prism-accent-warn: var(--color-text-warning, #d97706);
-  --prism-accent-err: var(--color-text-danger, #dc2626);
-  --prism-font: var(--font-sans, "Inter", "Segoe UI", system-ui, -apple-system, sans-serif);
-  --prism-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  --fg-bg: var(--color-background-primary, #f3f5f8);
+  --fg-surface: var(--color-background-secondary, #ffffff);
+  --fg-surface-2: var(--color-background-tertiary, #f8fafc);
+  --fg-text: var(--color-text-primary, #0f172a);
+  --fg-muted: var(--color-text-secondary, #64748b);
+  --fg-subtle: var(--color-text-tertiary, #94a3b8);
+  --fg-border: var(--color-border-primary, rgba(15, 23, 42, 0.08));
+  --fg-border-strong: rgba(15, 23, 42, 0.15);
+  --fg-accent: #2563eb;
+  --fg-accent-ink: #ffffff;
+  --fg-ok: #059669;
+  --fg-warn: #d97706;
+  --fg-err: #dc2626;
+  --fg-info: #0284c7;
+  --fg-bar-1: #2563eb;
+  --fg-bar-2: #10b981;
+  --fg-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.04);
+  --fg-radius: 14px;
+  --fg-radius-sm: 10px;
+  --fg-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+  --fg-sans: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  --fg-scroll-thumb: rgba(15, 23, 42, 0.14);
+  --fg-scroll-thumb-hover: rgba(15, 23, 42, 0.28);
 }
-
-html[data-theme="dark"] {
-  --prism-bg: var(--color-background-primary, #0b0c10);
-  --prism-surface: var(--color-background-secondary, rgba(18, 20, 28, 0.92));
-  --prism-surface-muted: var(--color-background-tertiary, rgba(27, 30, 42, 0.86));
-  --prism-text: var(--color-text-primary, #f3f4f6);
-  --prism-text-muted: var(--color-text-secondary, #cbd5e1);
-  --prism-text-subtle: var(--color-text-tertiary, #94a3b8);
-  --prism-border: var(--color-border-primary, rgba(148, 163, 184, 0.16));
-  --prism-accent-info: var(--color-text-info, #60a5fa);
-  --prism-accent-ok: var(--color-text-success, #34d399);
-  --prism-accent-warn: var(--color-text-warning, #fbbf24);
-  --prism-accent-err: var(--color-text-danger, #f87171);
+[data-theme="dark"] {
+  --fg-bg: var(--color-background-primary, #111318);
+  --fg-surface: var(--color-background-secondary, #171a21);
+  --fg-surface-2: var(--color-background-tertiary, #1f232d);
+  --fg-text: var(--color-text-primary, #f1f5f9);
+  --fg-muted: var(--color-text-secondary, #94a3b8);
+  --fg-subtle: var(--color-text-tertiary, #64748b);
+  --fg-border: var(--color-border-primary, rgba(226, 232, 240, 0.09));
+  --fg-border-strong: rgba(226, 232, 240, 0.18);
+  --fg-accent: #60a5fa;
+  --fg-accent-ink: #0b1120;
+  --fg-ok: #34d399;
+  --fg-warn: #fbbf24;
+  --fg-err: #f87171;
+  --fg-info: #38bdf8;
+  --fg-bar-1: #60a5fa;
+  --fg-bar-2: #34d399;
+  --fg-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px rgba(0, 0, 0, 0.28);
+  --fg-scroll-thumb: rgba(226, 232, 240, 0.16);
+  --fg-scroll-thumb-hover: rgba(226, 232, 240, 0.30);
 }
-
-* {
-  box-sizing: border-box;
-}
-
-body {
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--fg-scroll-thumb) transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--fg-scroll-thumb); border-radius: 999px; }
+*::-webkit-scrollbar-thumb:hover { background: var(--fg-scroll-thumb-hover); }
+*::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+*::-webkit-scrollbar-corner { background: transparent; }
+html, body {
   margin: 0;
   padding: 0;
-  background: transparent;
-  color: var(--prism-text);
-  font-family: var(--prism-font);
-  font-size: 12.5px;
-  line-height: 1.45;
+  background: var(--fg-bg);
+  color: var(--fg-text);
+  font: 13px/1.5 var(--fg-sans);
   -webkit-font-smoothing: antialiased;
 }
+.mono { font-family: var(--fg-mono); }
+.tabular { font-variant-numeric: tabular-nums; }
+.muted { color: var(--fg-muted); }
+.subtle { color: var(--fg-subtle); }
+.brand-logo { width: 20px; height: 20px; color: var(--fg-accent); flex: none; }
+.icon-xs { width: 13px; height: 13px; flex: none; }
 
-.prism-shell {
-  position: relative;
-  border: 1px solid var(--prism-border);
-  border-radius: 12px;
-  background: var(--prism-surface);
-  overflow: hidden;
-  backdrop-filter: blur(12px);
+.fg-shell {
+  background: var(--fg-surface);
+  border: 1px solid var(--fg-border);
+  border-radius: var(--fg-radius);
+  box-shadow: var(--fg-shadow);
+  min-width: 0;
 }
 
-.prism-hairline {
-  height: 2px;
-  width: 100%;
-  background: linear-gradient(90deg, #38bdf8, #818cf8, #c084fc, #34d399);
-}
-
-.prism-hairline.is-running {
-  background-size: 200% 100%;
-  animation: prism-flow 1.8s linear infinite;
-}
-
-@keyframes prism-flow {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 200% 50%; }
-}
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 
 .pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  border: 1px solid var(--prism-border);
-  background: var(--prism-surface-muted);
-  color: var(--prism-text-muted);
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 9px; border-radius: 999px;
+  font-size: 11px; font-weight: 550; line-height: 1.5;
+  background: var(--fg-surface-2);
+  border: 1px solid var(--fg-border);
+  color: var(--fg-muted);
   white-space: nowrap;
 }
+.pill-mono { font-family: var(--fg-mono); color: var(--fg-text); }
+.pill-run { color: var(--fg-warn); background: color-mix(in srgb, var(--fg-warn) 12%, transparent); border-color: color-mix(in srgb, var(--fg-warn) 26%, transparent); }
+.pill-ok { color: var(--fg-ok); background: color-mix(in srgb, var(--fg-ok) 12%, transparent); border-color: color-mix(in srgb, var(--fg-ok) 26%, transparent); }
+.pill-err { color: var(--fg-err); background: color-mix(in srgb, var(--fg-err) 12%, transparent); border-color: color-mix(in srgb, var(--fg-err) 26%, transparent); }
+.pill-official { color: var(--fg-ok); background: color-mix(in srgb, var(--fg-ok) 10%, transparent); border-color: color-mix(in srgb, var(--fg-ok) 22%, transparent); }
 
-.pill-mono {
-  font-family: var(--prism-mono);
-  font-weight: 600;
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.dot-pulse { animation: fg-pulse 1.6s ease-in-out infinite; }
+@keyframes fg-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.82); } }
+
+.effort-bars { display: inline-flex; align-items: flex-end; gap: 2px; margin-left: 2px; }
+.effort-bars i { display: block; width: 2.5px; border-radius: 1px; background: var(--fg-border-strong); }
+.effort-bars i.on { background: var(--fg-text); opacity: 0.82; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 5px 10px; border-radius: 9px;
+  border: 1px solid var(--fg-border);
+  background: var(--fg-surface-2);
+  color: var(--fg-text);
+  font: 550 12px/1.2 var(--fg-sans);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
-
-.tier-astra { --tier-ink: light-dark(#6e38af, #ceb0ff); --tier-glow: #ac72ed; }
-.tier-sol { --tier-ink: light-dark(#185998, #8ad9f6); --tier-glow: #46b8eb; }
-.tier-terra { --tier-ink: light-dark(#146749, #7de9b6); --tier-glow: #43c894; }
-.tier-luna { --tier-ink: light-dark(#8e510c, #ffd287); --tier-glow: #edb35c; }
-.tier-neutral { --tier-ink: var(--prism-text-muted); --tier-glow: #939ab5; }
-
-.pill-model {
-  color: var(--tier-ink);
-  border-color: color-mix(in srgb, var(--tier-glow) 36%, var(--prism-border));
-  background: color-mix(in srgb, var(--tier-glow) 12%, transparent);
+.btn:hover { border-color: var(--fg-border-strong); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn-subtle { background: transparent; color: var(--fg-muted); }
+.btn-subtle:hover { background: var(--fg-surface-2); color: var(--fg-text); }
+.btn-primary, .btn[aria-pressed="true"] {
+  background: var(--fg-accent); color: var(--fg-accent-ink); border-color: transparent;
 }
+.btn-danger { color: var(--fg-err); }
+.btn-danger:hover { background: color-mix(in srgb, var(--fg-err) 10%, transparent); border-color: color-mix(in srgb, var(--fg-err) 30%, transparent); }
 
-.pill-ok {
-  color: var(--prism-accent-ok);
-  border-color: color-mix(in srgb, var(--prism-accent-ok) 35%, transparent);
-  background: color-mix(in srgb, var(--prism-accent-ok) 11%, transparent);
+.segmented {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 3px; border-radius: 10px;
+  background: var(--fg-surface-2); border: 1px solid var(--fg-border);
 }
-
-.pill-run {
-  color: var(--prism-accent-warn);
-  border-color: color-mix(in srgb, var(--prism-accent-warn) 40%, transparent);
-  background: color-mix(in srgb, var(--prism-accent-warn) 12%, transparent);
+.seg-btn {
+  padding: 4px 10px; border-radius: 7px; border: 0;
+  background: transparent; color: var(--fg-muted);
+  font: 550 12px/1.2 var(--fg-sans); cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
 }
-
-.pill-err {
-  color: var(--prism-accent-err);
-  border-color: color-mix(in srgb, var(--prism-accent-err) 40%, transparent);
-  background: color-mix(in srgb, var(--prism-accent-err) 12%, transparent);
-}
-
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  display: inline-block;
-  background: currentColor;
-}
-
-.dot-pulse {
-  animation: pulse-dot 1.2s ease-in-out infinite;
-}
-
-@keyframes pulse-dot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.8); }
+.seg-btn[aria-selected="true"], .seg-btn[aria-pressed="true"] {
+  background: var(--fg-surface); color: var(--fg-text);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.08);
 }
 
 .vial-track {
-  display: flex;
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--prism-surface-muted);
-  border: 1px solid var(--prism-border);
+  display: flex; gap: 2px; height: 6px; border-radius: 999px;
+  overflow: hidden; background: var(--fg-surface-2); min-width: 72px;
 }
+.vial-seg-cached { background: var(--fg-bar-1); }
+.vial-seg-input { background: color-mix(in srgb, var(--fg-bar-1) 42%, var(--fg-subtle)); }
+.vial-seg-output { background: var(--fg-bar-2); }
 
-.vial-seg-cached { background: linear-gradient(90deg, #2178b9, #54d6f2); }
-.vial-seg-input { background: linear-gradient(90deg, #6955c8, #b39aff); }
-.vial-seg-output { background: linear-gradient(90deg, #2b966d, #62e3ad); }
-
-:root { color-scheme: light; }
-html[data-theme="dark"] { color-scheme: dark; }
-[hidden] { display: none !important; }
-
-.prism-logo {
-  width: 26px;
-  height: 26px;
-  flex: none;
-  filter: drop-shadow(0 0 5px #9179de55);
-}
-
-.effort { color: var(--tier-ink, var(--prism-text-muted)); }
-.effort-pips { display: inline-flex; align-items: center; gap: 4px; margin: 0 2px; }
-.effort-pips i {
-  width: 4px;
-  height: 6px;
-  background: var(--tier-glow, #a181e2);
-  box-shadow: 0 0 5px var(--tier-glow, #a181e2);
-  transform: skew(-22deg);
-}
-
-.chips, .tokens, .controls, .tablist {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.tokens { column-gap: 12px; color: var(--prism-text-muted); }
-.tokens b { color: var(--prism-text); font-family: var(--prism-mono); }
-
-.btn, .file-chip, .tab-button {
-  background: var(--prism-surface-muted);
-  color: var(--prism-text);
-  border: 1px solid var(--prism-border);
-  border-radius: 7px;
-  padding: 4px 9px;
-  font: 600 11.5px var(--prism-font);
-  cursor: pointer;
-}
-.btn:hover, .file-chip:hover, .tab-button:hover { border-color: var(--prism-accent-info); }
-.btn:disabled { opacity: .6; cursor: wait; }
-.btn-danger:hover { border-color: var(--prism-accent-err); color: var(--prism-accent-err); }
-.tab-button[aria-selected="true"], .btn[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--prism-accent-info) 11%, var(--prism-surface));
-  color: var(--prism-accent-info);
-  border-color: color-mix(in srgb, var(--prism-accent-info) 45%, var(--prism-border));
-}
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .file-chip {
-  padding: 3px 7px;
-  font: 11px var(--prism-mono);
-  text-align: left;
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 9px 3px 5px; border-radius: 9px;
+  border: 1px solid var(--fg-border);
+  background: var(--fg-surface-2);
+  color: var(--fg-text);
+  font: 11.5px/1.3 var(--fg-mono);
+  cursor: pointer; max-width: 100%;
+  transition: border-color 140ms ease, background 140ms ease;
 }
-.file-status { color: var(--prism-accent-ok); font-weight: 700; }
-.muted { color: var(--prism-text-muted); }
-.mono { font-family: var(--prism-mono); overflow-wrap: anywhere; }
+.file-chip:hover { border-color: var(--fg-border-strong); background: var(--fg-surface); }
+.file-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; border-radius: 5px;
+  font-size: 10.5px; font-weight: 700; flex: none;
+}
+.fs-add { color: var(--fg-ok); background: color-mix(in srgb, var(--fg-ok) 14%, transparent); }
+.fs-mod { color: var(--fg-info); background: color-mix(in srgb, var(--fg-info) 14%, transparent); }
+.fs-del { color: var(--fg-err); background: color-mix(in srgb, var(--fg-err) 14%, transparent); }
+.file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-dir { color: var(--fg-subtle); }
+.file-name { color: var(--fg-text); font-weight: 600; }
+
+.steps-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.step-arrow { color: var(--fg-subtle); font-size: 11px; }
+.step-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 8px;
+  background: var(--fg-surface-2); border: 1px solid var(--fg-border);
+  color: var(--fg-muted); font-size: 11px; max-width: 100%;
+}
+.step-pill.is-latest { color: var(--fg-text); border-color: var(--fg-border-strong); }
+.step-time { color: var(--fg-subtle); font-size: 10px; }
 
 .detail-pre {
-  margin: 0;
-  padding: 8px;
-  border-radius: 8px;
-  background: var(--prism-bg);
-  border: 1px solid var(--prism-border);
-  font: 11px/1.5 var(--prism-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 220px;
-  overflow: auto;
+  margin: 0; padding: 10px 12px; border-radius: var(--fg-radius-sm);
+  background: var(--fg-surface-2); border: 1px solid var(--fg-border);
+  font: 11.5px/1.55 var(--fg-mono); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.diff-plus { color: var(--prism-accent-ok); }
-.diff-minus { color: light-dark(#b41c51, #ff8dab); }
-.diff-path { color: var(--prism-accent-info); }
-#prism-toast {
-  margin: 5px 0 0;
-  padding: 5px 9px;
-  border: 1px solid var(--prism-border);
-  border-radius: 7px;
-  background: var(--prism-surface);
-  color: var(--prism-text);
-  font-size: 11px;
-  user-select: text;
-  overflow-wrap: anywhere;
+.diff-plus { color: var(--fg-ok); }
+.diff-minus { color: var(--fg-err); }
+.diff-path { color: var(--fg-text); font-weight: 600; }
+
+.md-body {
+  padding: 10px 12px; border-radius: var(--fg-radius-sm);
+  background: var(--fg-surface-2); border: 1px solid var(--fg-border);
+  font-size: 12.5px; line-height: 1.6; color: var(--fg-text);
+  display: grid; gap: 7px;
+}
+.md-body p, .md-body ul { margin: 0; }
+.md-body ul { padding-left: 18px; display: grid; gap: 3px; color: var(--fg-muted); }
+.md-h { font-weight: 650; font-size: 12.5px; color: var(--fg-text); }
+.md-code {
+  font-family: var(--fg-mono); font-size: 11.5px;
+  padding: 1px 5px; border-radius: 5px;
+  background: var(--fg-surface); border: 1px solid var(--fg-border);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .prism-hairline.is-running, .dot-pulse { animation: none; }
+.tokens { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; color: var(--fg-muted); }
+.tokens b { color: var(--fg-text); font-weight: 600; }
+
+#fg-toast {
+  position: fixed; right: 14px; bottom: 14px; z-index: 50;
+  padding: 7px 12px; border-radius: 10px;
+  background: var(--fg-text); color: var(--fg-bg);
+  font-size: 12px; font-weight: 550; box-shadow: 0 8px 24px rgba(0,0,0,0.22);
 }
 `;
