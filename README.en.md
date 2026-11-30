@@ -1,0 +1,84 @@
+<div align="center">
+
+# Antigravity Codex MCP (`antigravity-codex-mcp`)
+
+**Seamlessly delegate coding, refactoring, testing, and code review from Google Antigravity (Orchestrator) to your local official OpenAI Codex — with a right-pane Frosted Graphite MCP App Monitor, 3D constellation particle orb, and ZH/EN bilingual switching.**
+
+[简体中文](./README.md) · **English**
+
+[![CI](https://github.com/poliucode/antigravity-codex-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/poliucode/antigravity-codex-mcp/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.11%2B%20(Zero%20Deps)-3776ab?style=flat-square)](https://www.python.org/)
+[![Protocol](https://img.shields.io/badge/Protocol-Official%20codex%20app--server-10b981?style=flat-square)](https://openai.com/codex/)
+[![MCP Apps](https://img.shields.io/badge/MCP-Tools%20%2B%20SEP--1865%20Apps-6366f1?style=flat-square)](https://modelcontextprotocol.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](./LICENSE)
+
+</div>
+
+---
+
+## Official Protocol Guarantee · Zero Unofficial Ban or Risk-Control Risk
+
+> [!IMPORTANT]
+> **`antigravity-codex-mcp` runs 100% on OpenAI's official local `codex app-server --stdio` protocol.**
+> It is **NOT** a reverse-engineered web wrapper, cookie harvester, OAuth hijacker, or third-party proxy pool.
+
+- **Direct Official Binary**: Spawns your locally installed official OpenAI Codex executable (`codex app-server --stdio`), the exact same JSON-RPC protocol used by the official Codex desktop app and IDE extensions.
+- **Zero Credential Access**: Never reads, extracts, or transmits cookies, session tokens, or API keys from `~/.codex`.
+- **Zero External Proxy / Zero Outbound HTTP**: This MCP server makes **zero** network requests of its own. All traffic goes directly from your local official OpenAI Codex binary to OpenAI's official servers—identical to running `codex` yourself in a terminal.
+- **No Unofficial Account Ban Risk**: Because every call goes through OpenAI's official client and respects official subscription or API quotas, there is **no ban or risk-control exposure caused by unofficial reverse-engineered clients**.
+
+| Security Dimension | `antigravity-codex-mcp` (This Project) | Unofficial Reverse Proxies / Cookie Wrappers |
+| :--- | :--- | :--- |
+| **Underlying Protocol** | Official OpenAI `codex app-server --stdio` | Reverse-engineered web endpoints / private APIs |
+| **Credential Handling** | Never touches tokens or cookies (managed by official CLI) | Extracts & forwards ChatGPT cookies / OAuth tokens |
+| **Network Path** | Local official `codex` binary → OpenAI directly | Routed through third-party proxies / shared pools |
+| **Telemetry Storage** | Local JSONL file only (`~/.gemini/config/`), zero upload | Often logged on remote relay servers |
+| **Account Safety** | **Safe · Official OpenAI client behavior** | High risk of fraud detection or account suspension |
+
+---
+
+## Interface Preview (v2.0 Frosted Graphite · 3D Particle Orb + ZH/EN)
+
+All telemetry and live progress live cleanly inside Antigravity's **right auxiliary pane (Codex Monitor)**—zero inline chat UI clutter, compact model-facing payloads to save tokens, automatic Light/Dark host theme sync, and instant **EN / 中文** toggling.
+
+### Light Theme
+![Codex Monitor Light](./docs/images/dashboard-light.png)
+
+### Dark Theme
+![Codex Monitor Dark](./docs/images/dashboard-dark.png)
+
+---
+
+## Quick Start
+
+### 1. Prerequisites
+- **Python 3.11+** (3.13 recommended, zero external packages needed)
+- **Official OpenAI Codex** installed and signed in locally (`codex login` or Codex Desktop app)
+
+### 2. Clone & Register MCP Server
+
+```powershell
+git clone https://github.com/poliucode/antigravity-codex-mcp.git
+```
+
+Add `"codex"` to your Antigravity MCP config `~/.gemini/config/mcp_config.json` (see [examples/mcp_config.json](./examples/mcp_config.json)) and verify your setup:
+
+```powershell
+python run_server.py --doctor
+```
+
+### 3. Enable Autonomous Orchestrator Delegation (Recommended)
+Copy the bundled Rule and Skill into your Antigravity global config directory:
+- Rule: [examples/rules/codex-orchestrator.md](./examples/rules/codex-orchestrator.md) → `~/.gemini/config/rules/codex-orchestrator.md`
+- Skill: [examples/skills/codex-orchestration/SKILL.md](./examples/skills/codex-orchestration/SKILL.md) → `~/.gemini/config/skills/codex-orchestration/SKILL.md`
+
+---
+
+## Development & Testing
+
+```powershell
+python -m unittest discover -s tests -v
+cd ui && npm install && npm run build
+```
+
+See [CHANGELOG.md](./CHANGELOG.md) for release history.

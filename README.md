@@ -2,9 +2,9 @@
 
 # Antigravity Codex MCP (`antigravity-codex-mcp`)
 
-**Seamlessly delegate coding, refactoring, testing, and code review from Google Antigravity (Orchestrator) to your local official OpenAI Codex — with a Frosted Graphite MCP App Monitor (ZH/EN bilingual).**
+**让 Google Antigravity（尤其是 Orchestrator 编排模式）无缝调度本机官方 OpenAI Codex，内置右侧 Frosted Graphite 监控面板、3D 旋转连线粒子球与中英文实时切换**
 
-**English** · [简体中文](./README.zh-CN.md)
+**简体中文** · [English](./README.en.md)
 
 [![CI](https://github.com/poliucode/antigravity-codex-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/poliucode/antigravity-codex-mcp/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.11%2B%20(Zero%20Deps)-3776ab?style=flat-square)](https://www.python.org/)
@@ -16,80 +16,89 @@
 
 ---
 
-## Official Protocol Guarantee · Zero Unofficial Ban or Risk-Control Risk
+## 官方协议直连 · 无风控与封号风险说明
 
 > [!IMPORTANT]
-> **`antigravity-codex-mcp` runs 100% on OpenAI's official local `codex app-server --stdio` protocol.**
-> It is **NOT** a reverse-engineered web wrapper, cookie harvester, OAuth hijacker, or third-party proxy pool.
+> **本项目 100% 基于 OpenAI 官方本地客户端与官方 `codex app-server --stdio` 协议运行，绝非逆向网页版、抓包 Cookie、劫持 OAuth 或第三方中转反代。**
 
-- **Direct Official Binary**: Spawns your locally installed official OpenAI Codex executable (`codex app-server --stdio`), the exact same JSON-RPC protocol used by the official Codex desktop app and IDE extensions.
-- **Zero Credential Access**: Never reads, extracts, or transmits cookies, session tokens, or API keys from `~/.codex`.
-- **Zero External Proxy / Zero Outbound HTTP**: This MCP server makes **zero** network requests of its own. All traffic goes directly from your local official OpenAI Codex binary to OpenAI's official servers—identical to running `codex` yourself in a terminal.
-- **No Unofficial Account Ban Risk**: Because every call goes through OpenAI's official client and respects official subscription or API quotas, there is **no ban or risk-control exposure caused by unofficial reverse-engineered clients**.
+为什么没有非官方接入导致的封号 / 风控风险？
 
-| Security Dimension | `antigravity-codex-mcp` (This Project) | Unofficial Reverse Proxies / Cookie Wrappers |
+1. **纯官方二进制与官方协议**：服务端直接拉起你本机安装的 OpenAI 官方 Codex 可执行文件执行 `codex app-server --stdio`——这是 OpenAI 官方 Codex 桌面端与官方 IDE 插件自身使用的标准本地 JSON-RPC 接口。
+2. **零凭证接触**：代码**不会**读取、解析或上传 `~/.codex` 中的任何 Cookie、Session 或 Token；所有登录与鉴权完全交由 OpenAI 官方客户端自身维护。
+3. **零外部网络请求、零第三方中转**：本 MCP 服务本身不发起任何对外 HTTP 请求，不伪造请求头，也不经过任何中转服务器；网络通信 100% 由官方 `codex` 进程直连 OpenAI 官方服务，**与你在终端中正常使用官方 `codex` 完全等价**。
+4. **遥测数据仅存本机**：所有调用统计仅保存在本机 `~/.gemini/config/codex-mcp-telemetry.jsonl`，不上传任何第三方。
+
+| 安全维度 | 本项目 (`antigravity-codex-mcp`) | 常见非官方反代 / Cookie 逆向工具 |
 | :--- | :--- | :--- |
-| **Underlying Protocol** | Official OpenAI `codex app-server --stdio` | Reverse-engineered web endpoints / private APIs |
-| **Credential Handling** | Never touches tokens or cookies (managed by official CLI) | Extracts & forwards ChatGPT cookies / OAuth tokens |
-| **Network Path** | Local official `codex` binary → OpenAI directly | Routed through third-party proxies / shared pools |
-| **Telemetry Storage** | Local JSONL file only (`~/.gemini/config/`), zero upload | Often logged on remote relay servers |
-| **Account Safety** | **Safe · Official OpenAI client behavior** | High risk of fraud detection or account suspension |
+| **底层协议** | OpenAI 官方 `codex app-server --stdio` | 逆向网页接口 / 非公开私有 API |
+| **凭证处理** | 不接触任何凭证，完全由官方 CLI 管理 | 提取并转发 ChatGPT Cookie / OAuth Token |
+| **网络链路** | 本机官方 `codex` 进程直连 OpenAI | 经由第三方代理服务器 / 共享号池 |
+| **遥测隐私** | 仅存本机 JSONL 文件，零外传 | 常在远程中转端留存请求日志 |
+| **账号安全性** | **无非官方接入封号 / 风控风险**（遵循官方正常配额） | 高风控，极易触发异常风控或封号 |
+
+> 提示：正常开发使用完全遵循 OpenAI 官方 ChatGPT 订阅配额，无封号风险；如果你有超高频自动化批处理需求，希望使用更高的按量配额上限，可设置环境变量 `CODEX_ALLOW_API_KEY=1` 切换为官方 API Key 计费模式。
 
 ---
 
-## Why This Project?
+## 界面预览（v2.0 Frosted Graphite · 3D 粒子球 + 中英文切换）
 
-Google Antigravity's model picker does not support arbitrary OpenAI-compatible endpoints, and newer versions of OpenAI Codex CLI replaced `codex mcp-server` with `codex app-server` JSON-RPC.
+所有可视化统一收口至 Antigravity **右侧辅助面板（Codex Monitor）**，聊天对话内零卡片干扰、同时精简模型返回载荷节省 Token；面板自动跟随宿主深/浅主题，并支持一键 **`EN / 中文`** 切换。
 
-**`antigravity-codex-mcp` v2.0** bridges Antigravity and your local official Codex over standard **MCP stdio + MCP Apps (SEP-1865)**:
+### 1. 浅色主题（Light）
 
-- **Zero External Python Dependencies**: Pure Python 3.11+ standard library (`codex_mcp/` modular package) with prebuilt single-file HTML UI bundles (`ui/dist/*.html`). Clone and run—no `pip install` or Node.js required.
-- **Cross-Platform Official Binary Discovery**: Automatically locates official Codex on Windows (`CODEX_BIN`, `~/.codex/config.toml`, `Get-AppxPackage OpenAI.Codex`, `~/.codex/.sandbox-bin/codex.exe`), macOS (`Codex.app`, Homebrew), and Linux (`~/.local/bin`, `PATH`).
-- **Frosted Graphite UI v2.0 + ZH/EN Switching**: Minimalist Apple/Raycast-inspired visual system with automatic Dark/Light host theme sync, Container Query responsive layout for narrow Antigravity sidebars (`< 560px`) and wide Bento panels, plus instant **EN / 中文** switching.
-- **Live Official Protocol Health**: Built-in `codex_app_health` tool and `--doctor` CLI verify the official `codex app-server --stdio` transport, auth mode (`ChatGPT Official Session` or `Official API Key`), binary path, and UI bundle integrity.
-- **Production-Grade Concurrency & Git Audit**: Non-blocking MCP stdio worker pool, per-`thread_id` serialization locks, 60-line `stderr` ring buffer, cached JSONL telemetry (2,000-record retention), and dirty-worktree Git fingerprint diff auditing.
+![Codex Monitor Light](./docs/images/dashboard-light.png)
+
+### 2. 深色主题（Dark）
+
+![Codex Monitor Dark](./docs/images/dashboard-dark.png)
+
+**面板核心区域说明**：
+- **顶部 3D 连线粒子球进度英雄卡**：HiDPI Fibonacci 球面星网粒子实时旋转，配合分段圆点进度条、实时执行步骤清单（完成勾选 / 运行旋转指示）与底部耗时统计，直观感知 Codex 后台任务状态。
+- **KPI 指标与近 7 天趋势**：汇总今日/累计调用与成功率、总 Token 与缓存命中率、Avg/P95 耗时、主力模型；近 7 天柱状图支持 **`调用数 / Token 量`** 单量纲切换，并与右侧 Bento 卡片等高对齐。
+- **官方协议与环境健康卡**：实时展示 `codex app-server --stdio` 协议状态、官方认证模式（ChatGPT 官方订阅 / 官方 API Key）、无外部代理状态与本机 JSONL 存储说明。
+- **调用历史与系统线程管理**：支持按关键字/模型/类型/有改文件筛选与 JSON 导出；在「系统与线程」中直接查看本机模型矩阵、关闭单条线程或重置 `app-server` 进程（全通过 `app`-only 工具轮询，**不消耗主模型 Token**）。
 
 ---
 
-## Architecture & Orchestrator Workflow
+## 架构与 Orchestrator 工作流
 
 ```mermaid
 flowchart LR
     subgraph AGY["Google Antigravity (Orchestrator)"]
-        P["Planner<br/>Reads codex-orchestrator Rule"]
-        E["Executor<br/>Follows codex-orchestration Skill"]
-        UI["MCP Apps Host<br/>Call Card + Codex Monitor (ZH/EN)"]
+        P["Planner (强推理规划)<br/>读取 codex-orchestrator Rule"]
+        E["Executor (轻量执行/验收)<br/>遵循 codex-orchestration Skill"]
+        UI["右侧辅助面板<br/>Codex Monitor (3D 粒子球 · 中英切换)"]
     end
 
-    subgraph MCP["antigravity-codex-mcp (Zero-Dep Python)"]
-        SRV["run_server.py<br/>MCP Tools + ui:// Resources"]
-        PKG["codex_mcp/ Package<br/>client · discovery · git_audit · telemetry"]
+    subgraph MCP["antigravity-codex-mcp (零依赖 Python)"]
+        SRV["run_server.py<br/>MCP Tools + ui://dashboard.html"]
+        PKG["codex_mcp/ 模块包<br/>client · discovery · git_audit · telemetry"]
     end
 
-    CODEX["Official Local OpenAI Codex<br/>codex app-server --stdio<br/>(Direct Official Connection)"]
+    CODEX["本机 OpenAI 官方 Codex<br/>codex app-server --stdio<br/>(官方进程直连，零代理)"]
 
-    P -->|"Delegates complex coding / review"| E
-    E <-->|"MCP stdio"| SRV
+    P -->|"拆解并委派复杂编码 / 评审"| E
+    E <-->|"MCP stdio (精简 JSON 省 Token)"| SRV
     SRV <--> UI
     SRV <--> PKG
-    PKG <-->|"Official JSON-RPC (Local Only)"| CODEX
+    PKG <-->|"官方本地 JSON-RPC"| CODEX
 ```
 
 ---
 
-## Quick Start
+## 快速开始
 
-### 1. Prerequisites
-- **Python 3.11+** (3.13 recommended, zero external packages needed)
-- **Official OpenAI Codex** installed and signed in locally (`codex login` or Codex Desktop app)
+### 1. 前置条件
+- Python **3.11+**（推荐 Python 3.13，**零外部依赖**，无需 `pip install`）
+- 本机已安装并登录 **OpenAI 官方 Codex**（桌面版或 CLI 均可，确认 `codex login` 状态正常）
 
-### 2. Clone & Register MCP Server
+### 2. 克隆仓库并注册 MCP
 
 ```powershell
 git clone https://github.com/poliucode/antigravity-codex-mcp.git
 ```
 
-Add `"codex"` to your Antigravity MCP config `~/.gemini/config/mcp_config.json` (see [examples/mcp_config.json](./examples/mcp_config.json)):
+打开 Antigravity 全局 MCP 配置文件 `~/.gemini/config/mcp_config.json`，参考 [examples/mcp_config.json](./examples/mcp_config.json) 添加 `"codex"` 服务（将路径替换为实际克隆路径）：
 
 ```json
 {
@@ -120,59 +129,59 @@ Add `"codex"` to your Antigravity MCP config `~/.gemini/config/mcp_config.json` 
 }
 ```
 
-Verify your environment with one command:
+运行一键环境自检：
 
 ```powershell
 python run_server.py --doctor
 ```
 
-### 3. Enable Autonomous Orchestrator Delegation (Recommended)
-Copy the bundled Rule and Skill into your Antigravity global config directory:
-- Rule: [examples/rules/codex-orchestrator.md](./examples/rules/codex-orchestrator.md) → `~/.gemini/config/rules/codex-orchestrator.md`
-- Skill: [examples/skills/codex-orchestration/SKILL.md](./examples/skills/codex-orchestration/SKILL.md) → `~/.gemini/config/skills/codex-orchestration/SKILL.md`
+### 3. 开启 Orchestrator 自主分派（推荐）
+将仓库自带的规则与 Skill 模板复制到你的 Antigravity 全局配置目录：
+- Rule：[examples/rules/codex-orchestrator.md](./examples/rules/codex-orchestrator.md) → `~/.gemini/config/rules/codex-orchestrator.md`
+- Skill：[examples/skills/codex-orchestration/SKILL.md](./examples/skills/codex-orchestration/SKILL.md) → `~/.gemini/config/skills/codex-orchestration/SKILL.md`
+
+刷新或重启 Antigravity MCP Servers 后即可生效。
 
 ---
 
-## MCP Tools & UI Resources
+## MCP 工具与资源一览
 
-| Name | Type | Visibility | Description |
+| 名称 | 类型 | 可见性 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `codex_list_models` | Query | Model | List available local official Codex models, reasoning efforts, and defaults |
-| `codex_ask` | Read-only | Model | Architecture second-opinions, root-cause diagnosis, and code review (zero chat UI clutter) |
-| `codex_run_task` | Sync Task | Model | Run sequential `workspace-write` coding tasks with Git `changed_files` & `diff_stat` |
-| `codex_start_task` | Async Task | Model | Start long-running background task and return `job_id` immediately |
-| `codex_task_status` | Poll | Model | Inspect live progress, model/effort, elapsed time, or final result of an async job |
-| `codex_cancel_task` | Control | Model + App | Interrupt a running background task cleanly |
-| `codex_manage_threads` | Threads | Model | List, close, or reset local `app-server` threads |
-| `codex_open_monitor` | Dashboard | Model + Aux/Sidebar | Open the right-pane Frosted Graphite **Codex Monitor** with 3D particle orb (ZH/EN) |
-| `codex_get_telemetry` | Telemetry | App-only | Poll live calls, 7-day trends, model share, and history (zero LLM tokens) |
-| `codex_clear_telemetry` | Telemetry | App-only | Clear locally persisted JSONL telemetry |
-| `codex_app_health` | Health | App-only | Inspect official `codex app-server --stdio` protocol health, auth mode & bundles |
-| `codex_app_models` | Models | App-only | Read local model matrix inside the Monitor UI |
-| `codex_app_threads` | Threads | App-only | Inspect, close, or reset `app-server` threads inside the Monitor UI |
-
-UI Resources: `ui://codex/card.html` · `ui://codex/dashboard.html` (`text/html;profile=mcp-app`)
+| `codex_list_models` | 只读查询 | Model | 列出本机官方 Codex 可用模型、推理等级与默认配置 |
+| `codex_ask` | 只读问答 | Model | 只读技术咨询、架构二审、根因分析与代码评审（聊天内零卡片干扰） |
+| `codex_run_task` | 同步任务 | Model | 在指定 `cwd` 串行执行编码任务，返回精简 JSON、`changed_files` 与 `diff_stat` |
+| `codex_start_task` | 异步任务 | Model | 后台启动长耗时任务并立即返回 `job_id` |
+| `codex_task_status` | 状态查询 | Model | 查询异步任务实时进度、模型、耗时与最终结果 |
+| `codex_cancel_task` | 任务控制 | Model + App | 中断运行中的异步任务 |
+| `codex_manage_threads` | 会话管理 | Model | 查看活跃 `thread_id`、关闭或重置 `app-server` 进程 |
+| `codex_open_monitor` | Dashboard | Model + 右侧面板 | 在右侧辅助面板打开带 **3D 连线粒子球** 的 Frosted Graphite 监控台（中英切换） |
+| `codex_get_telemetry` | 数据拉取 | App-only | 供面板轮询实时在途调用、7 天趋势、统计与历史（零主模型 Token） |
+| `codex_clear_telemetry` | 数据清理 | App-only | 清空本地持久化遥测记录 |
+| `codex_app_health` | 健康诊断 | App-only | 供面板展示官方协议直连状态、认证模式、二进制路径与 UI 产物健康度 |
+| `codex_app_models` | 模型列表 | App-only | 供「系统与线程」面板读取本机 Codex 模型矩阵 |
+| `codex_app_threads` | 线程管控 | App-only | 供「系统与线程」面板列出、关闭或重置 `app-server` 线程 |
 
 ---
 
-## Environment Variables
+## 环境变量说明
 
-| Variable | Default | Description |
+| 变量名 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `CODEX_BIN` | Auto-detected | Explicit path to the official `codex` / `codex.exe` binary |
-| `CODEX_ALLOW_API_KEY` | Off | Set to `1` / `true` to use official `OPENAI_API_KEY` / `CODEX_API_KEY` billing instead of your local ChatGPT official subscription session |
-| `CODEX_TELEMETRY_FILE` | `~/.gemini/config/codex-mcp-telemetry.jsonl` | Custom path for local call telemetry history |
+| `CODEX_BIN` | 自动探测 | 显式指定官方 `codex.exe`（或 `codex`）可执行文件路径 |
+| `CODEX_ALLOW_API_KEY` | 未开启 | 设为 `1` / `true` 时使用官方 `OPENAI_API_KEY` / `CODEX_API_KEY` 按量计费 |
+| `CODEX_TELEMETRY_FILE` | `~/.gemini/config/codex-mcp-telemetry.jsonl` | 自定义本机遥测历史文件路径 |
 
 ---
 
-## Development & Testing
+## 二次开发与测试
 
 ```powershell
-# Run Python unit tests (zero dependencies)
+# 运行 Python 单元测试（零依赖）
 python -m unittest discover -s tests -v
 
-# Rebuild single-file Frosted Graphite UI bundles (only needed if editing ui/src/)
+# 修改 ui/src/ 后重新打包单文件 UI
 cd ui && npm install && npm run build
 ```
 
-See [CHANGELOG.md](./CHANGELOG.md) for release history.
+版本变更记录请参见 [CHANGELOG.md](./CHANGELOG.md)。

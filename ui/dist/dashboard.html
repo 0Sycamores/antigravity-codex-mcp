@@ -450,7 +450,7 @@ body { padding: clamp(10px, 2vw, 20px); }
 .chart-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; }
 .chart-val { font-size: 11px; color: var(--fg-subtle); }
 .chart-col.is-today .chart-val { color: var(--fg-text); font-weight: 650; }
-.chart-bar-wrap { width: 100%; height: 84px; display: flex; align-items: flex-end; justify-content: center; }
+.chart-bar-wrap { width: 100%; flex: 1; min-height: 110px; display: flex; align-items: flex-end; justify-content: center; }
 .chart-bar {
   width: 100%; max-width: 28px; border-radius: 6px 6px 3px 3px;
   background: color-mix(in srgb, var(--fg-bar-1) 46%, var(--fg-surface-2));
