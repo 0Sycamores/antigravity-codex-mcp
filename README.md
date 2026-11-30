@@ -44,11 +44,15 @@
 
 所有可视化统一收口至 Antigravity **右侧辅助面板（Codex Monitor）**，聊天对话内零卡片干扰、同时精简模型返回载荷节省 Token；面板自动跟随宿主深/浅主题，并支持一键 **`EN / 中文`** 切换。
 
-### 1. 浅色主题（Light）
+### 1. 右侧辅助面板专属适配（430px 窄侧栏 · 深浅双主题）
+
+![Codex Monitor Right Sidebar](./docs/images/dashboard-sidebar.png)
+
+### 2. 宽屏全局视图 — 浅色主题（Light）
 
 ![Codex Monitor Light](./docs/images/dashboard-light.png)
 
-### 2. 深色主题（Dark）
+### 3. 宽屏全局视图 — 深色主题（Dark）
 
 ![Codex Monitor Dark](./docs/images/dashboard-dark.png)
 

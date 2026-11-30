@@ -41,10 +41,13 @@
 
 All telemetry and live progress live cleanly inside Antigravity's **right auxiliary pane (Codex Monitor)**—zero inline chat UI clutter, compact model-facing payloads to save tokens, automatic Light/Dark host theme sync, and instant **EN / 中文** toggling.
 
-### Light Theme
+### Right Auxiliary Pane (430px Sidebar · Light & Dark)
+![Codex Monitor Right Sidebar](./docs/images/dashboard-sidebar.png)
+
+### Full-Page View — Light Theme
 ![Codex Monitor Light](./docs/images/dashboard-light.png)
 
-### Dark Theme
+### Full-Page View — Dark Theme
 ![Codex Monitor Dark](./docs/images/dashboard-dark.png)
 
 ---
