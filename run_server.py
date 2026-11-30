@@ -15,6 +15,7 @@ from codex_mcp import CodexAppServerClient, __version__
 SERVER_INFO = {"name": "codex-mcp", "version": __version__}
 
 CARD_URI = "ui://codex/card.html"
+SIDEBAR_URI = "ui://codex/sidebar.html"
 DASHBOARD_URI = "ui://codex/dashboard.html"
 MIME_MCP_APP = "text/html;profile=mcp-app"
 UI_DIST_DIR = Path(__file__).resolve().parent / "ui" / "dist"
@@ -22,9 +23,16 @@ MAX_STRUCTURED_BYTES = 512 * 1024
 
 RESOURCES: list[dict[str, Any]] = [
     {
+        "uri": SIDEBAR_URI,
+        "name": "Codex Execution Status",
+        "description": "Minimalist right-pane execution monitor showing live 4-state morphing particle orb, progress, and step checklist.",
+        "mimeType": MIME_MCP_APP,
+        "_meta": {"ui": {"prefersBorder": False}},
+    },
+    {
         "uri": DASHBOARD_URI,
         "name": "Codex Monitor",
-        "description": "Right-pane live dashboard for local official Codex calls, 3D particle activity orb, token usage, and diffs.",
+        "description": "Full global dashboard for local official Codex quota (5h/weekly), token telemetry, 7-day trends, history, and threads.",
         "mimeType": MIME_MCP_APP,
         "_meta": {"ui": {"prefersBorder": False}},
     },
@@ -200,7 +208,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "codex_open_monitor",
-        "description": "Open the Codex Monitor dashboard showing live in-flight Codex calls, model usage, tokens, and call history.",
+        "description": "Open the full global Codex Monitor dashboard showing 5h/weekly quota, model usage, tokens, 7-day trends, and call history.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -217,8 +225,29 @@ TOOLS: list[dict[str, Any]] = [
             "ui": {"resourceUri": DASHBOARD_URI},
             "com.google.antigravity/ui": {
                 "entrypoints": [
-                    {"type": "aux_pane", "title": "Codex Monitor"},
                     {"type": "global", "title": "Codex Monitor"},
+                ]
+            },
+        },
+    },
+    {
+        "name": "codex_open_status",
+        "description": "Open the minimalist right-pane Codex execution status monitor showing only live task progress and steps.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "openWorldHint": False,
+        },
+        "_meta": {
+            "ui": {"resourceUri": SIDEBAR_URI},
+            "com.google.antigravity/ui": {
+                "entrypoints": [
+                    {"type": "aux_pane", "title": "Codex Status"},
                 ]
             },
         },
@@ -270,6 +299,23 @@ TOOLS: list[dict[str, Any]] = [
         },
         "_meta": {"ui": {"visibility": ["app"]}},
     },
+    {
+        "name": "codex_app_quota",
+        "description": "App-only tool: fetch official 5-hour and weekly Codex subscription rate limits via account/rateLimits/read.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "force": {"type": "boolean", "default": False},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "openWorldHint": False,
+        },
+        "_meta": {"ui": {"visibility": ["app"]}},
+    },
 ]
 
 for public_name, app_name in (("codex_list_models", "codex_app_models"), ("codex_manage_threads", "codex_app_threads")):
@@ -308,7 +354,7 @@ def _format_tool_output(tool_name: str, data: dict[str, Any]) -> str:
         )
     elif tool_name in {"codex_manage_threads", "codex_app_threads"}:
         header = f"[Codex Threads Action: {data.get('action')}]"
-    elif tool_name in {"codex_open_monitor", "codex_get_telemetry"}:
+    elif tool_name in {"codex_open_monitor", "codex_open_status", "codex_get_telemetry"}:
         stats = data.get("stats") or {}
         active = data.get("active_calls") or []
         header = (
@@ -321,6 +367,10 @@ def _format_tool_output(tool_name: str, data: dict[str, Any]) -> str:
     elif tool_name == "codex_app_health":
         status = "OK" if data.get("ok") else "DEGRADED"
         header = f"[Codex Health: {status} | Protocol: {data.get('protocol') or 'official'} | Auth: {data.get('auth_mode') or 'unknown'}]"
+    elif tool_name == "codex_app_quota":
+        p = (data.get("primary") or {}).get("remaining_percent")
+        s = (data.get("secondary") or {}).get("remaining_percent")
+        header = f"[Codex Quota | 5h Remaining: {p}% | Weekly Remaining: {s}%]"
     else:
         model = data.get("model") or "unknown"
         effort = data.get("reasoning_effort") or "unknown"
@@ -335,6 +385,7 @@ def _format_tool_output(tool_name: str, data: dict[str, Any]) -> str:
 def _read_ui_resource(uri: str) -> str:
     uri_map = {
         CARD_URI: UI_DIST_DIR / "card.html",
+        SIDEBAR_URI: UI_DIST_DIR / "sidebar.html",
         DASHBOARD_URI: UI_DIST_DIR / "dashboard.html",
     }
     target = uri_map.get(uri)
@@ -388,12 +439,14 @@ def _call_tool(client: CodexAppServerClient, name: str, args: dict[str, Any]) ->
             action=args["action"],
             thread_id=args.get("thread_id"),
         )
-    if name in {"codex_open_monitor", "codex_get_telemetry"}:
+    if name in {"codex_open_monitor", "codex_open_status", "codex_get_telemetry"}:
         return client.get_telemetry(limit=int(args.get("limit") or 60))
     if name == "codex_clear_telemetry":
         return client.clear_telemetry()
     if name == "codex_app_health":
         return client.run_doctor()
+    if name == "codex_app_quota":
+        return client.get_rate_limits(force=bool(args.get("force", False)))
     raise LookupError(f"Unknown tool: {name}")
 
 

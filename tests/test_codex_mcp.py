@@ -363,7 +363,7 @@ class TestAppServerClient(unittest.TestCase):
     def test_doctor_reports_bundle_health_and_model_metadata(self) -> None:
         dist = Path(self.tmp) / "ui" / "dist"
         dist.mkdir(parents=True)
-        (dist / "card.html").write_bytes(b"card")
+        (dist / "sidebar.html").write_bytes(b"side")
         models = {
             "user_agent": "codex/test", "account": {"type": "chatgpt"},
             "configured_default_model": "test-model", "configured_default_reasoning_effort": "high",
@@ -390,7 +390,7 @@ class TestAppServerClient(unittest.TestCase):
         self.assertEqual(report["configured_default_model"], "test-model")
         self.assertEqual(report["configured_default_reasoning_effort"], "high")
         self.assertEqual(report["model_count"], 1)
-        self.assertEqual(report["ui_bundles"]["card"]["size_bytes"], 4)
+        self.assertEqual(report["ui_bundles"]["sidebar"]["size_bytes"], 4)
         self.assertEqual(report["ui_bundles"]["dashboard"]["size_bytes"], 9)
         self.assertEqual(report["protocol"], "codex app-server --stdio")
         self.assertTrue(report["official_binary"])
@@ -425,9 +425,11 @@ class TestMcpFramingAndApps(unittest.TestCase):
                 "codex_cancel_task",
                 "codex_manage_threads",
                 "codex_open_monitor",
+                "codex_open_status",
                 "codex_get_telemetry",
                 "codex_clear_telemetry",
                 "codex_app_health",
+                "codex_app_quota",
                 "codex_app_models",
                 "codex_app_threads",
             ],
@@ -439,10 +441,16 @@ class TestMcpFramingAndApps(unittest.TestCase):
         self.assertEqual(by_name["codex_open_monitor"]["_meta"]["ui"]["resourceUri"], run_server.DASHBOARD_URI)
         self.assertEqual(
             [ep["type"] for ep in by_name["codex_open_monitor"]["_meta"]["com.google.antigravity/ui"]["entrypoints"]],
-            ["aux_pane", "global"],
+            ["global"],
+        )
+        self.assertEqual(by_name["codex_open_status"]["_meta"]["ui"]["resourceUri"], run_server.SIDEBAR_URI)
+        self.assertEqual(
+            [ep["type"] for ep in by_name["codex_open_status"]["_meta"]["com.google.antigravity/ui"]["entrypoints"]],
+            ["aux_pane"],
         )
         self.assertEqual(by_name["codex_get_telemetry"]["_meta"]["ui"]["visibility"], ["app"])
         self.assertEqual(by_name["codex_clear_telemetry"]["_meta"]["ui"]["visibility"], ["app"])
+        self.assertEqual(by_name["codex_app_quota"]["_meta"]["ui"]["visibility"], ["app"])
         for app_name, public_name in (("codex_app_models", "codex_list_models"), ("codex_app_threads", "codex_manage_threads")):
             self.assertEqual(by_name[app_name]["_meta"]["ui"]["visibility"], ["app"])
             self.assertEqual(by_name[app_name]["inputSchema"], by_name[public_name]["inputSchema"])
@@ -452,18 +460,24 @@ class TestMcpFramingAndApps(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 3, "method": "resources/list", "params": {}},
         )
         uris = [r["uri"] for r in res_list["resources"]]
-        self.assertEqual(uris, [run_server.DASHBOARD_URI])
+        self.assertEqual(uris, [run_server.SIDEBAR_URI, run_server.DASHBOARD_URI])
 
     def test_app_tools_dispatch_and_format_output(self) -> None:
         client = mock.Mock()
         client.list_models.return_value = {"models": [], "configured_default_model": "test-model"}
         client.manage_threads.return_value = {"action": "close", "closed": True}
         client.run_doctor.return_value = {"ok": True, "protocol": "codex app-server --stdio", "auth_mode": "chatgpt_official"}
+        client.get_rate_limits.return_value = {
+            "available": True,
+            "primary": {"remaining_percent": 95, "used_percent": 5, "window_minutes": 300},
+            "secondary": {"remaining_percent": 66, "used_percent": 34, "window_minutes": 10080},
+        }
         for name, arguments, data, header in (
             ("codex_app_models", {}, client.list_models.return_value, "[Codex Default Model: test-model"),
             ("codex_app_threads", {"action": "close", "thread_id": "th-1"}, client.manage_threads.return_value,
              "[Codex Threads Action: close]"),
             ("codex_app_health", {}, client.run_doctor.return_value, "[Codex Health: OK | Protocol: codex app-server --stdio"),
+            ("codex_app_quota", {"force": True}, client.get_rate_limits.return_value, "[Codex Quota | 5h Remaining: 95% | Weekly Remaining: 66%]"),
         ):
             with self.subTest(name=name):
                 result = run_server.handle_message(client, {
@@ -474,6 +488,7 @@ class TestMcpFramingAndApps(unittest.TestCase):
         client.list_models.assert_called_once_with()
         client.manage_threads.assert_called_once_with(action="close", thread_id="th-1")
         client.run_doctor.assert_called_once_with()
+        client.get_rate_limits.assert_called_once_with(force=True)
 
     def test_doctor_cli_prints_json_and_returns_health_status(self) -> None:
         for ok in (True, False):

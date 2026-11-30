@@ -137,6 +137,7 @@ class TelemetryStore:
                 "token_usage": token_usage,
                 "prompt_preview": active.get("prompt_preview") or "",
                 "summary_preview": (summary_preview or "")[:600],
+                "steps": [dict(step) for step in (active.get("steps") or [])[-8:]],
                 "changed_files": list(changed_files or []),
                 "diff_stat": (diff_stat or "")[:1500],
                 "error": error,

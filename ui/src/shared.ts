@@ -154,6 +154,25 @@ export interface ThreadListPayload {
   }[];
 }
 
+export interface QuotaWindow {
+  used_percent: number;
+  remaining_percent: number;
+  window_minutes: number;
+  resets_at?: number | null;
+}
+
+export interface QuotaPayload {
+  available: boolean;
+  mode: "chatgpt_official" | "api_key" | "unavailable";
+  ordinary_usage_allowed?: boolean;
+  plan_type?: string | null;
+  primary?: QuotaWindow | null;
+  secondary?: QuotaWindow | null;
+  reset_credits_available?: number;
+  fetched_at?: number;
+  reason?: string;
+}
+
 export interface HealthPayload {
   ok: boolean;
   server_version?: string;

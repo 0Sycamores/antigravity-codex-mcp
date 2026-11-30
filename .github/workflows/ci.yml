@@ -40,5 +40,5 @@ jobs:
           npm run build
       - name: Verify prebuilt bundles are non-empty
         run: |
-          test -s ui/dist/card.html
+          test -s ui/dist/sidebar.html
           test -s ui/dist/dashboard.html

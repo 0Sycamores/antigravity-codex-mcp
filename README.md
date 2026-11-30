@@ -40,27 +40,29 @@
 
 ---
 
-## 界面预览（v2.0 Frosted Graphite · 3D 粒子球 + 中英文切换）
+## 界面预览（v2.1 Frosted Graphite · 4 态变形粒子球 + 官方 5h/周额度 + 中英切换）
 
-所有可视化统一收口至 Antigravity **右侧辅助面板（Codex Monitor）**，聊天对话内零卡片干扰、同时精简模型返回载荷节省 Token；面板自动跟随宿主深/浅主题，并支持一键 **`EN / 中文`** 切换。
+右侧辅助面板与左侧全局视图**职责彻底分离**，聊天对话内零卡片干扰、同时精简模型返回载荷节省 Token；两套视图均自动跟随宿主深/浅主题，支持一键 **`EN / 中文`** 切换。
 
-### 1. 右侧辅助面板专属适配（430px 窄侧栏 · 深浅双主题）
+### 1. 右侧辅助面板（极简任务执行视图 · 4 态变形粒子球）
+
+只保留当前 / 最近一次任务执行信息（零冗余）：执行中呈现 **3D 旋转连线粒子球 + 实时步骤清单**，任务完成后平滑变形为 **点状虚线圆环 + 对勾 `✓`** 并保留可点击的改动文件列表。
 
 ![Codex Monitor Right Sidebar](./docs/images/dashboard-sidebar.png)
 
-### 2. 宽屏全局视图 — 浅色主题（Light）
+### 2. 左侧全局大盘 — 浅色主题（含官方 5h 额度 & 周额度）
 
 ![Codex Monitor Light](./docs/images/dashboard-light.png)
 
-### 3. 宽屏全局视图 — 深色主题（Dark）
+### 3. 左侧全局大盘 — 深色主题（Dark）
 
 ![Codex Monitor Dark](./docs/images/dashboard-dark.png)
 
-**面板核心区域说明**：
-- **顶部 3D 连线粒子球进度英雄卡**：HiDPI Fibonacci 球面星网粒子实时旋转，配合分段圆点进度条、实时执行步骤清单（完成勾选 / 运行旋转指示）与底部耗时统计，直观感知 Codex 后台任务状态。
-- **KPI 指标与近 7 天趋势**：汇总今日/累计调用与成功率、总 Token 与缓存命中率、Avg/P95 耗时、主力模型；近 7 天柱状图支持 **`调用数 / Token 量`** 单量纲切换，并与右侧 Bento 卡片等高对齐。
-- **官方协议与环境健康卡**：实时展示 `codex app-server --stdio` 协议状态、官方认证模式（ChatGPT 官方订阅 / 官方 API Key）、无外部代理状态与本机 JSONL 存储说明。
-- **调用历史与系统线程管理**：支持按关键字/模型/类型/有改文件筛选与 JSON 导出；在「系统与线程」中直接查看本机模型矩阵、关闭单条线程或重置 `app-server` 进程（全通过 `app`-only 工具轮询，**不消耗主模型 Token**）。
+**核心功能说明**：
+- **4 态形态变换粒子球**：支持 `running`（3D 旋转星网球）⇄ `completed`（点状虚线圆环 + 居中对勾 `✓`）⇄ `idle`（静息点环）⇄ `failed`（珊瑚红点环 + `×`）平滑过渡，静止态自动降帧零耗电。
+- **Codex 官方 5 小时额度 & 周额度**：通过 OpenAI 官方原生 `account/rateLimits/read` RPC 直接读取（60 秒缓存，零逆向），实时展示 `5 小时额度` 剩余百分比与重置倒计时、`周额度 (7 天)` 剩余百分比与重置时间，以及官方赠送的免费重置券数量。
+- **KPI 指标与近 7 天趋势**：汇总今日/累计调用与成功率、总 Token 与缓存命中率、Avg/P95 耗时、主力模型；近 7 天柱状图支持 **`调用数 / Token 量`** 切换并与右侧卡片等高对齐。
+- **官方协议与环境健康卡**：实时展示 `codex app-server --stdio` 协议状态、官方认证模式、无外部代理状态与本机 JSONL 存储说明；在「系统与线程」中可管理本机模型矩阵与活跃线程（全通过 `app`-only 工具轮询，**不消耗主模型 Token**）。
 
 ---
 
@@ -122,9 +124,11 @@ git clone https://github.com/poliucode/antigravity-codex-mcp.git
         "codex_cancel_task": { "approval_mode": "approve" },
         "codex_manage_threads": { "approval_mode": "approve" },
         "codex_open_monitor": { "approval_mode": "approve" },
+        "codex_open_status": { "approval_mode": "approve" },
         "codex_get_telemetry": { "approval_mode": "approve" },
         "codex_clear_telemetry": { "approval_mode": "approve" },
         "codex_app_health": { "approval_mode": "approve" },
+        "codex_app_quota": { "approval_mode": "approve" },
         "codex_app_models": { "approval_mode": "approve" },
         "codex_app_threads": { "approval_mode": "approve" }
       }
@@ -159,10 +163,12 @@ python run_server.py --doctor
 | `codex_task_status` | 状态查询 | Model | 查询异步任务实时进度、模型、耗时与最终结果 |
 | `codex_cancel_task` | 任务控制 | Model + App | 中断运行中的异步任务 |
 | `codex_manage_threads` | 会话管理 | Model | 查看活跃 `thread_id`、关闭或重置 `app-server` 进程 |
-| `codex_open_monitor` | Dashboard | Model + 右侧面板 | 在右侧辅助面板打开带 **3D 连线粒子球** 的 Frosted Graphite 监控台（中英切换） |
+| `codex_open_monitor` | Dashboard | Model + 左侧全局 | 打开完整全局 **Codex Monitor**（5h/周官方额度、KPI、7 天趋势、历史、线程管控） |
+| `codex_open_status` | Sidebar | Model + 右侧面板 | 在右侧辅助面板打开极简 **Codex Status**（仅展示当前任务执行进度与 4 态变形粒子球） |
 | `codex_get_telemetry` | 数据拉取 | App-only | 供面板轮询实时在途调用、7 天趋势、统计与历史（零主模型 Token） |
 | `codex_clear_telemetry` | 数据清理 | App-only | 清空本地持久化遥测记录 |
 | `codex_app_health` | 健康诊断 | App-only | 供面板展示官方协议直连状态、认证模式、二进制路径与 UI 产物健康度 |
+| `codex_app_quota` | 官方额度 | App-only | 通过官方 `account/rateLimits/read` 读取 5 小时额度与周额度（60s 缓存，零主模型 Token） |
 | `codex_app_models` | 模型列表 | App-only | 供「系统与线程」面板读取本机 Codex 模型矩阵 |
 | `codex_app_threads` | 线程管控 | App-only | 供「系统与线程」面板列出、关闭或重置 `app-server` 线程 |
 

@@ -31,6 +31,9 @@
         "codex_open_monitor": {
           "approval_mode": "approve"
         },
+        "codex_open_status": {
+          "approval_mode": "approve"
+        },
         "codex_get_telemetry": {
           "approval_mode": "approve"
         },
@@ -38,6 +41,9 @@
           "approval_mode": "approve"
         },
         "codex_app_health": {
+          "approval_mode": "approve"
+        },
+        "codex_app_quota": {
           "approval_mode": "approve"
         },
         "codex_app_models": {

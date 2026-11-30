@@ -69,6 +69,7 @@ class CodexAppServerClient:
         self._user_agent: str | None = None
         self._account: dict[str, Any] = {}
         self._ask_cwd: str | None = None
+        self._quota_cache: tuple[float, dict[str, Any]] | None = None
         self.telemetry = TelemetryStore()
         atexit.register(self.shutdown)
 
@@ -364,7 +365,7 @@ class CodexAppServerClient:
         if sys.version_info < (3, 11):
             errors.append("Python 3.11 or newer is required.")
 
-        for name in ("card", "dashboard"):
+        for name in ("sidebar", "dashboard"):
             path = _PROJECT_ROOT / "ui" / "dist" / f"{name}.html"
             exists = False
             size = 0
@@ -975,3 +976,69 @@ class CodexAppServerClient:
 
     def clear_telemetry(self) -> dict[str, Any]:
         return self.telemetry.clear()
+
+    def get_rate_limits(self, *, force: bool = False) -> dict[str, Any]:
+        """Read official 5-hour and weekly rate limits via `account/rateLimits/read` (60s cache)."""
+        now = time.monotonic()
+        with self._state_lock:
+            cached = self._quota_cache
+        if not force and cached is not None and (now - cached[0]) < 60.0:
+            return dict(cached[1])
+
+        if self._allow_api_key():
+            payload: dict[str, Any] = {
+                "available": False,
+                "mode": "api_key",
+                "reason": "API Key billing mode has no 5h/weekly subscription window.",
+                "primary": None,
+                "secondary": None,
+                "plan_type": None,
+                "reset_credits_available": 0,
+            }
+            with self._state_lock:
+                self._quota_cache = (now, payload)
+            return dict(payload)
+
+        try:
+            self.ensure_started()
+            raw = self._request("account/rateLimits/read", {}, timeout_sec=15.0)
+            rl = raw.get("rateLimits") or {}
+            primary = rl.get("primary") or None
+            secondary = rl.get("secondary") or None
+            reset_credits = raw.get("rateLimitResetCredits") or {}
+
+            def _fmt_window(win: dict[str, Any] | None) -> dict[str, Any] | None:
+                if not isinstance(win, dict):
+                    return None
+                used = int(win.get("usedPercent") or 0)
+                return {
+                    "used_percent": max(0, min(100, used)),
+                    "remaining_percent": max(0, min(100, 100 - used)),
+                    "window_minutes": int(win.get("windowDurationMins") or 0),
+                    "resets_at": win.get("resetsAt"),
+                }
+
+            payload = {
+                "available": bool(primary or secondary),
+                "mode": "chatgpt_official",
+                "ordinary_usage_allowed": bool(raw.get("ordinaryUsageAllowed", True)),
+                "plan_type": rl.get("planType") or self._account.get("planType"),
+                "primary": _fmt_window(primary),
+                "secondary": _fmt_window(secondary),
+                "reset_credits_available": int(reset_credits.get("availableCount") or 0),
+                "fetched_at": int(time.time()),
+            }
+        except (OSError, RuntimeError) as exc:
+            payload = {
+                "available": False,
+                "mode": "unavailable",
+                "reason": str(exc),
+                "primary": None,
+                "secondary": None,
+                "plan_type": self._account.get("planType"),
+                "reset_credits_available": 0,
+            }
+
+        with self._state_lock:
+            self._quota_cache = (now, payload)
+        return dict(payload)

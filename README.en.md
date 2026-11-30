@@ -37,17 +37,17 @@
 
 ---
 
-## Interface Preview (v2.0 Frosted Graphite · 3D Particle Orb + ZH/EN)
+## Interface Preview (v2.1 Frosted Graphite · 4-State Morphing Orb + 5h/Weekly Quota)
 
-All telemetry and live progress live cleanly inside Antigravity's **right auxiliary pane (Codex Monitor)**—zero inline chat UI clutter, compact model-facing payloads to save tokens, automatic Light/Dark host theme sync, and instant **EN / 中文** toggling.
+Clean separation of concerns: the **right auxiliary pane (`codex_open_status`)** shows only active/latest task execution with a 4-state morphing particle orb, while the **global dashboard (`codex_open_monitor`)** presents official 5h/weekly Codex quotas, 7-day trends, history, and thread controls.
 
-### Right Auxiliary Pane (430px Sidebar · Light & Dark)
+### Right Auxiliary Pane (Execution-Only · Running Orb → Completed Checkmark Ring)
 ![Codex Monitor Right Sidebar](./docs/images/dashboard-sidebar.png)
 
-### Full-Page View — Light Theme
+### Global Dashboard — Light Theme (with Official 5h & Weekly Quota)
 ![Codex Monitor Light](./docs/images/dashboard-light.png)
 
-### Full-Page View — Dark Theme
+### Global Dashboard — Dark Theme
 ![Codex Monitor Dark](./docs/images/dashboard-dark.png)
 
 ---

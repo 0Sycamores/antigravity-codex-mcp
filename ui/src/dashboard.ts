@@ -27,6 +27,8 @@ import {
   showToast,
   type HealthPayload,
   type ModelListPayload,
+  type QuotaPayload,
+  type QuotaWindow,
   type TelemetryDay,
   type TelemetryRecord,
   type TelemetrySnapshot,
@@ -159,6 +161,23 @@ body { padding: clamp(10px, 2vw, 20px); }
 .health-key { color: var(--fg-subtle); flex: none; }
 .health-val { color: var(--fg-text); text-align: right; overflow-wrap: anywhere; }
 
+.quota-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.quota-item {
+  display: grid; gap: 7px; padding: 11px 13px;
+  border-radius: var(--fg-radius-sm);
+  background: var(--fg-surface-2); border: 1px solid var(--fg-border);
+}
+.quota-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.quota-name { font-size: 12px; font-weight: 600; color: var(--fg-muted); }
+.quota-rem { font-size: 16px; font-weight: 700; color: var(--fg-text); }
+.quota-bar { height: 7px; border-radius: 999px; overflow: hidden; background: var(--fg-surface); border: 1px solid var(--fg-border); }
+.quota-fill { height: 100%; border-radius: inherit; transition: width 260ms ease; }
+.quota-fill.q-ok { background: var(--fg-bar-1); }
+.quota-fill.q-warn { background: var(--fg-warn); }
+.quota-fill.q-err { background: var(--fg-err); }
+.quota-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; color: var(--fg-subtle); }
+.quota-meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: var(--fg-subtle); }
+
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .filters input, .filters select {
   min-width: 0; border: 1px solid var(--fg-border); border-radius: 9px;
@@ -180,7 +199,7 @@ body { padding: clamp(10px, 2vw, 20px); }
 
 @container (max-width: 680px) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bento { grid-template-columns: 1fr; }
+  .bento, .quota-grid { grid-template-columns: 1fr; }
 }
 @container (max-width: 520px) {
   .hide-narrow { display: none !important; }
@@ -202,6 +221,7 @@ let typeFilter: TypeFilter = "all";
 let autoRefresh = true;
 let snapshot: TelemetrySnapshot | null = null;
 let healthData: HealthPayload | null = null;
+let quotaData: QuotaPayload | null = null;
 let modelsData: ModelListPayload | null = null;
 let threadsData: ThreadListPayload | null = null;
 let systemLoaded = false;
@@ -293,6 +313,7 @@ function renderShell(): void {
             <div class="orb-hero-foot mono tabular" id="orb-foot"></div>
           </section>
           <div id="live-overview"></div>
+          <div id="overview-quota"></div>
           <div id="overview-kpis"><div class="fg-shell section notice">${escapeHtml(t("loadingTelemetry"))}</div></div>
           <div class="bento">
             <div class="bento-col">
@@ -468,14 +489,89 @@ function renderChart(days: TelemetryDay[]): string {
   </section>`;
 }
 
+function formatResetLabel(resetsAt?: number | null, isWeekly = false): string {
+  if (!resetsAt) return "";
+  const nowSec = Math.floor(Date.now() / 1000);
+  const diffSec = Math.max(0, resetsAt - nowSec);
+  if (!isWeekly && diffSec < 24 * 3600) {
+    const h = Math.floor(diffSec / 3600);
+    const m = Math.floor((diffSec % 3600) / 60);
+    const span = h > 0 ? `${h}h ${m}m` : `${Math.max(1, m)}m`;
+    return t("quotaResetIn", { time: span });
+  }
+  const d = new Date(resetsAt * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return t("quotaResetAt", { time: stamp });
+}
+
+function renderQuotaWindow(label: string, win: QuotaWindow | null | undefined, isWeekly: boolean): string {
+  if (!win) return "";
+  const rem = Math.max(0, Math.min(100, win.remaining_percent));
+  const used = Math.max(0, Math.min(100, win.used_percent));
+  const tone = used >= 90 ? "q-err" : used >= 70 ? "q-warn" : "q-ok";
+  const resetText = formatResetLabel(win.resets_at, isWeekly);
+  return `
+    <div class="quota-item">
+      <div class="quota-top">
+        <span class="quota-name">${escapeHtml(label)}</span>
+        <span class="quota-rem mono tabular">${escapeHtml(t("quotaRemaining", { pct: rem }))}</span>
+      </div>
+      <div class="quota-bar"><div class="quota-fill ${tone}" style="width:${used}%"></div></div>
+      <div class="quota-foot mono tabular">
+        <span>${escapeHtml(t("quotaUsed", { pct: used }))}</span>
+        <span>${escapeHtml(resetText)}</span>
+      </div>
+    </div>`;
+}
+
+function renderQuotaCard(): string {
+  const q = quotaData;
+  if (!q) return "";
+  if (q.mode === "api_key") {
+    return `<section class="fg-shell section">
+      <div class="section-head"><h2>${escapeHtml(t("quotaTitle"))}</h2><span class="pill">API Key</span></div>
+      <p class="notice">${escapeHtml(t("quotaApiKey"))}</p>
+    </section>`;
+  }
+  if (!q.available) {
+    return `<section class="fg-shell section">
+      <div class="section-head">
+        <h2>${escapeHtml(t("quotaTitle"))}</h2>
+        <button type="button" class="btn btn-subtle" id="refresh-quota">${escapeHtml(t("quotaRefresh"))}</button>
+      </div>
+      <p class="notice">${escapeHtml(t("quotaUnavailable"))}</p>
+    </section>`;
+  }
+  const plan = (q.plan_type || "ChatGPT").toUpperCase();
+  const credits = q.reset_credits_available ? t("quotaCredits", { n: q.reset_credits_available }) : "";
+  return `
+    <section class="fg-shell section">
+      <div class="section-head">
+        <h2>${escapeHtml(t("quotaTitle"))}</h2>
+        <div class="controls">
+          <span class="pill pill-official">${SHIELD_SVG} ${escapeHtml(t("quotaSource", { plan }))}</span>
+          <button type="button" class="btn btn-subtle" id="refresh-quota">${escapeHtml(t("quotaRefresh"))}</button>
+        </div>
+      </div>
+      <div class="quota-grid">
+        ${renderQuotaWindow(t("quota5h"), q.primary, false)}
+        ${renderQuotaWindow(t("quotaWeekly"), q.secondary, true)}
+      </div>
+      ${credits ? `<div class="quota-meta"><span>${escapeHtml(credits)}</span></div>` : ""}
+    </section>`;
+}
+
 function updateOrbHero(snap: TelemetrySnapshot): void {
   const { active_calls, stats } = snap;
   const primary = active_calls[0];
   const lastHistory = snap.history[0];
   const orbState: OrbState = primary
     ? "running"
-    : lastHistory && lastHistory.status !== "completed" && stats.today_calls > 0 && stats.failed_count > 0
-      ? "idle"
+    : lastHistory
+      ? lastHistory.status === "completed"
+        ? "completed"
+        : "failed"
       : "idle";
   orbInstance?.setState(orbState);
 
@@ -524,9 +620,12 @@ function updateOrbHero(snap: TelemetrySnapshot): void {
         : "";
     }
   } else {
-    if (titleEl) titleEl.textContent = t("orbIdle");
+    if (titleEl) {
+      titleEl.textContent =
+        orbState === "completed" ? t("orbCompleted") : orbState === "failed" ? t("orbFailed") : t("orbIdle");
+    }
     if (pctEl) pctEl.textContent = stats.total_calls ? `${successRate}%` : "";
-    if (subEl) subEl.textContent = t("orbIdleSub");
+    if (subEl) subEl.textContent = lastHistory?.prompt_preview || t("orbIdleSub");
     if (progEl) {
       const tickCount = 14;
       progEl.innerHTML = `<div class="dot-progress">
@@ -563,6 +662,9 @@ function renderOverview(): void {
 
   const liveEl = document.getElementById("live-overview");
   if (liveEl) liveEl.innerHTML = active_calls.length > 1 ? renderLive(active_calls.slice(1)) : "";
+
+  const quotaEl = document.getElementById("overview-quota");
+  if (quotaEl) quotaEl.innerHTML = renderQuotaCard();
 
   const successRate = stats.total_calls ? Math.round((100 * stats.success_count) / stats.total_calls) : 0;
   const models = [...stats.by_model].sort((a, b) => b.calls - a.calls);
@@ -815,6 +917,20 @@ async function fetchHealth(): Promise<void> {
   }
 }
 
+async function fetchQuota(force = false): Promise<void> {
+  try {
+    const res = await app.callServerTool({ name: "codex_app_quota", arguments: { force } });
+    const data = extractStructuredPayload<QuotaPayload>(res);
+    if (data) {
+      quotaData = data;
+      const quotaEl = document.getElementById("overview-quota");
+      if (quotaEl) quotaEl.innerHTML = renderQuotaCard();
+    }
+  } catch {
+    // Quota endpoint is best-effort.
+  }
+}
+
 async function fetchSystem(): Promise<void> {
   systemLoaded = true;
   await Promise.all([
@@ -889,7 +1005,12 @@ root.addEventListener("click", async (event) => {
   }
   if (button.id === "refresh") {
     void fetchTelemetry();
+    void fetchQuota(true);
     if (activeTab === "system") void fetchSystem();
+    return;
+  }
+  if (button.id === "refresh-quota") {
+    void fetchQuota(true);
     return;
   }
   if (button.id === "refresh-health") {
@@ -981,10 +1102,15 @@ app.ontoolresult = (result) => {
   }
 };
 
-bindThemeLifecycle(app);
+app.onhostcontextchanged = (ctx) => {
+  applyThemeFromContext(ctx);
+  orbInstance?.redraw();
+};
 renderShell();
 
 await app.connect();
 applyThemeFromContext(app.getHostContext());
+orbInstance?.redraw();
 void fetchTelemetry();
 void fetchHealth();
+void fetchQuota(false);
