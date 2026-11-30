@@ -75,7 +75,7 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "thread_id": {"type": "string", "description": "Optional existing thread_id for multi-turn follow-up."},
                 "cwd": {"type": "string", "description": "Optional working directory for read-only inspection."},
-                "timeout_sec": {"type": "number", "minimum": 10, "maximum": 900, "default": 180},
+                "timeout_sec": {"type": "number", "minimum": 10, "maximum": 3600, "default": 600, "description": "Idle timeout in seconds (auto-extends while Codex emits progress events)."},
             },
             "required": ["prompt"],
             "additionalProperties": False,
@@ -110,7 +110,7 @@ TOOLS: list[dict[str, Any]] = [
                     "default": "workspace-write",
                 },
                 "thread_id": {"type": "string", "description": "Optional existing thread_id for rework/follow-up."},
-                "timeout_sec": {"type": "number", "minimum": 10, "maximum": 1800, "default": 300},
+                "timeout_sec": {"type": "number", "minimum": 10, "maximum": 3600, "default": 900, "description": "Idle timeout in seconds (auto-extends while Codex emits progress events)."},
             },
             "required": ["prompt", "cwd"],
             "additionalProperties": False,
@@ -143,7 +143,7 @@ TOOLS: list[dict[str, Any]] = [
                     "default": "workspace-write",
                 },
                 "thread_id": {"type": "string"},
-                "timeout_sec": {"type": "number", "minimum": 10, "maximum": 3600, "default": 600},
+                "timeout_sec": {"type": "number", "minimum": 10, "maximum": 7200, "default": 1800, "description": "Idle timeout in seconds (auto-extends while Codex emits progress events)."},
             },
             "required": ["prompt", "cwd"],
             "additionalProperties": False,
@@ -408,7 +408,7 @@ def _call_tool(client: CodexAppServerClient, name: str, args: dict[str, Any]) ->
             reasoning_effort=args.get("reasoning_effort"),
             thread_id=args.get("thread_id"),
             cwd=args.get("cwd"),
-            timeout_sec=args.get("timeout_sec", 180.0),
+            timeout_sec=args.get("timeout_sec"),
         )
     if name == "codex_run_task":
         return client.run_task(
@@ -418,7 +418,7 @@ def _call_tool(client: CodexAppServerClient, name: str, args: dict[str, Any]) ->
             reasoning_effort=args.get("reasoning_effort"),
             sandbox=args.get("sandbox", "workspace-write"),
             thread_id=args.get("thread_id"),
-            timeout_sec=args.get("timeout_sec", 300.0),
+            timeout_sec=args.get("timeout_sec"),
         )
     if name == "codex_start_task":
         return client.start_task(
@@ -428,7 +428,7 @@ def _call_tool(client: CodexAppServerClient, name: str, args: dict[str, Any]) ->
             reasoning_effort=args.get("reasoning_effort"),
             sandbox=args.get("sandbox", "workspace-write"),
             thread_id=args.get("thread_id"),
-            timeout_sec=args.get("timeout_sec", 600.0),
+            timeout_sec=args.get("timeout_sec"),
         )
     if name == "codex_task_status":
         return client.task_status(job_id=args["job_id"])

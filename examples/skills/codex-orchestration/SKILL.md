@@ -18,8 +18,8 @@ description: Playbook for Antigravity Orchestrator (Planner & Executor) to auton
 ## 2. Planner 规划契约
 
 当 Planner 判断某步骤适合交给 Codex 时，必须在执行计划中显式写明：
-- 调用工具：`codex_run_task`（预计 <= 3 分钟）、`codex_start_task`（预计 > 3 分钟）或 `codex_ask`（只读分析/二审）。
-- 建议的 `model` 与 `reasoning_effort`。
+- 调用工具：`codex_run_task`（常规同步编码，默认空闲超时 900s）、`codex_start_task`（复杂长耗时编码或 `gpt-6.2-astra` / `high` 及以上深度只读方案设计，可传 `sandbox="read-only"`，默认空闲超时 1800s）、或 `codex_ask`（常规只读分析/二审，默认空闲超时 600s）。
+- 建议的 `model` 与 `reasoning_effort`（对于复杂架构或预计思考超过 5 分钟的高推理任务，优先使用 `codex_start_task` + `codex_task_status` 异步轮询，彻底规避同步等待超时）。
 - 允许改动的目录/文件范围与禁止越界项。
 - Codex 完成后 Executor 要执行的本地验收命令（如单测、编译、lint）。
 

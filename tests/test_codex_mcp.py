@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -396,6 +397,72 @@ class TestAppServerClient(unittest.TestCase):
         self.assertTrue(report["official_binary"])
         self.assertFalse(report["external_proxy"])
         self.assertEqual(report["auth_mode"], "chatgpt_official")
+
+    def test_idle_timeout_extends_on_activity_and_reports_thread_id(self) -> None:
+        from codex_mcp.client import _resolve_timeout
+
+        with mock.patch.dict(os.environ, {"CODEX_DEFAULT_TIMEOUT_SEC": "1200"}):
+            self.assertEqual(_resolve_timeout(None, 600.0), 1200.0)
+            self.assertEqual(_resolve_timeout(45.0, 600.0), 45.0)
+        with mock.patch.dict(os.environ, {"CODEX_DEFAULT_TIMEOUT_SEC": ""}):
+            self.assertEqual(_resolve_timeout(None, 600.0), 600.0)
+
+        # Simulate active progress events keeping a short idle timeout alive, then completing cleanly.
+        orig_max = max
+
+        def _request(method: str, params: dict, timeout_sec: float = 30.0) -> dict:
+            if method == "turn/start":
+                tid = params["threadId"]
+                q = self.client._thread_queues[tid]
+
+                def _emit() -> None:
+                    time.sleep(0.08)
+                    q.put({"method": "item/started", "params": {"turnId": "t1", "item": {"type": "reasoning"}}})
+                    time.sleep(0.08)
+                    q.put({"method": "item/completed", "params": {"turnId": "t1", "item": {"type": "agentMessage", "phase": "final_answer", "text": "done"}}})
+                    q.put({"method": "turn/completed", "params": {"turnId": "t1", "turn": {"id": "t1", "status": "completed"}}})
+
+                threading.Thread(target=_emit, daemon=True).start()
+                return {"turn": {"id": "t1"}}
+            return {}
+
+        with (
+            mock.patch.object(self.client, "_request", side_effect=_request),
+            mock.patch.object(codex_mcp_client, "max", create=True, side_effect=lambda a, b: b if a == 10.0 and b < 1.0 else orig_max(a, b)),
+        ):
+            res = self.client._run_turn(
+                "th-idle",
+                {"model": "gpt-6.2-astra", "reasoning_effort": "high", "sandbox": "readOnly"},
+                "prompt",
+                self.tmp,
+                "read-only",
+                "gpt-6.2-astra",
+                "high",
+                0.12,
+                time.monotonic(),
+                None,
+                None,
+            )
+            self.assertEqual(res["text"], "done")
+
+            # Now simulate no events at all -> idle timeout error must include thread_id & last_step.
+            with mock.patch.object(self.client, "_request", return_value={"turn": {"id": "t2"}}):
+                with self.assertRaises(RuntimeError) as ctx:
+                    self.client._run_turn(
+                        "th-stuck",
+                        {"model": "gpt-6.2-astra", "reasoning_effort": "high", "sandbox": "readOnly"},
+                        "prompt",
+                        self.tmp,
+                        "read-only",
+                        "gpt-6.2-astra",
+                        "high",
+                        0.08,
+                        time.monotonic(),
+                        None,
+                        None,
+                    )
+            self.assertIn("th-stuck", str(ctx.exception))
+            self.assertIn("without progress", str(ctx.exception))
 
 
 class TestMcpFramingAndApps(unittest.TestCase):

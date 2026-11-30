@@ -41,6 +41,20 @@ _ITEM_LABELS = {
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+def _resolve_timeout(explicit: float | None, fallback: float) -> float:
+    if explicit is not None:
+        return max(10.0, float(explicit))
+    raw = os.environ.get("CODEX_DEFAULT_TIMEOUT_SEC", "").strip()
+    if raw:
+        try:
+            parsed = float(raw)
+            if parsed >= 10.0:
+                return parsed
+        except ValueError:
+            pass
+    return fallback
+
+
 class _PendingRequest:
     def __init__(self) -> None:
         self.event = threading.Event()
@@ -566,18 +580,36 @@ class CodexAppServerClient:
 
             final_messages: list[str] = []
             all_messages: list[str] = []
-            deadline = time.monotonic() + max(10.0, float(timeout_sec))
+            idle_timeout = max(10.0, float(timeout_sec))
+            hard_cap = max(idle_timeout * 3.0, 3600.0)
+            turn_started = time.monotonic()
+            last_activity = turn_started
+            last_step = "running"
 
             while True:
-                remaining = deadline - time.monotonic()
+                now = time.monotonic()
+                idle_remaining = (last_activity + idle_timeout) - now
+                hard_remaining = (turn_started + hard_cap) - now
+                remaining = min(idle_remaining, hard_remaining)
                 if remaining <= 0:
                     self._try_interrupt(tid, turn_id)
-                    raise RuntimeError(f"Codex turn timed out after {timeout_sec:.0f}s.")
+                    reason = (
+                        f"Codex turn exceeded hard limit of {hard_cap:.0f}s"
+                        if hard_remaining <= 0
+                        else f"Codex turn timed out after {idle_timeout:.0f}s without progress"
+                    )
+                    raise RuntimeError(f"{reason} (thread_id={tid}, last_step={last_step}).")
                 try:
                     event = event_queue.get(timeout=remaining)
                 except Empty:
                     self._try_interrupt(tid, turn_id)
-                    raise RuntimeError(f"Codex turn timed out after {timeout_sec:.0f}s.") from None
+                    now = time.monotonic()
+                    reason = (
+                        f"Codex turn exceeded hard limit of {hard_cap:.0f}s"
+                        if (turn_started + hard_cap) - now <= 0
+                        else f"Codex turn timed out after {idle_timeout:.0f}s without progress"
+                    )
+                    raise RuntimeError(f"{reason} (thread_id={tid}, last_step={last_step}).") from None
 
                 if event is None:
                     raise self._app_server_error("Codex app-server connection closed during turn.", stderr_tail)
@@ -589,11 +621,13 @@ class CodexAppServerClient:
                 item = params.get("item") or {}
 
                 if method == "thread/tokenUsage/updated":
+                    last_activity = time.monotonic()
                     tu = params.get("tokenUsage") or {}
                     normalized = _normalize_token_usage(tu.get("last") or tu.get("total"))
                     if normalized is not None:
                         token_usage = normalized
                 elif method in {"item/started", "item/completed"}:
+                    last_activity = time.monotonic()
                     kind = item.get("type")
                     if not kind:
                         continue
@@ -607,6 +641,7 @@ class CodexAppServerClient:
                             if item.get("phase") == "final_answer":
                                 final_messages.append(text)
                             label = text[:200]
+                    last_step = label[:120]
                     if progress_cb:
                         progress_cb(tid, turn_id, effective_model, effective_effort, "inProgress", label)
                     if milestone_cb:
@@ -664,8 +699,9 @@ class CodexAppServerClient:
         reasoning_effort: str | None = None,
         thread_id: str | None = None,
         cwd: str | None = None,
-        timeout_sec: float = 180.0,
+        timeout_sec: float | None = None,
     ) -> dict[str, Any]:
+        effective_timeout = _resolve_timeout(timeout_sec, 600.0)
         target_cwd = cwd or self._get_ask_cwd()
         defaults = read_codex_defaults()
         call_id = self.telemetry.start_call(
@@ -691,7 +727,7 @@ class CodexAppServerClient:
                     model=model,
                     reasoning_effort=reasoning_effort,
                     thread_id=thread_id,
-                    timeout_sec=timeout_sec,
+                    timeout_sec=effective_timeout,
                     progress_cb=_on_progress,
                     milestone_cb=lambda kind, label: self.telemetry.record_step(call_id, kind, label),
                 )
@@ -726,7 +762,7 @@ class CodexAppServerClient:
         reasoning_effort: str | None = None,
         sandbox: str = "workspace-write",
         thread_id: str | None = None,
-        timeout_sec: float = 300.0,
+        timeout_sec: float | None = None,
         progress_cb: Any = None,
         milestone_cb: Any = None,
         _telemetry_tool: str = "codex_run_task",
@@ -734,6 +770,7 @@ class CodexAppServerClient:
     ) -> dict[str, Any]:
         if sandbox not in {"read-only", "workspace-write"}:
             raise ValueError("sandbox must be 'read-only' or 'workspace-write'.")
+        effective_timeout = _resolve_timeout(timeout_sec, 900.0)
 
         defaults = read_codex_defaults()
         call_id = self.telemetry.start_call(
@@ -768,7 +805,7 @@ class CodexAppServerClient:
                     model=model,
                     reasoning_effort=reasoning_effort,
                     thread_id=thread_id,
-                    timeout_sec=timeout_sec,
+                    timeout_sec=effective_timeout,
                     progress_cb=_combined_progress,
                     milestone_cb=_combined_milestone,
                 )
@@ -806,12 +843,13 @@ class CodexAppServerClient:
         reasoning_effort: str | None = None,
         sandbox: str = "workspace-write",
         thread_id: str | None = None,
-        timeout_sec: float = 600.0,
+        timeout_sec: float | None = None,
     ) -> dict[str, Any]:
         if not os.path.isdir(cwd):
             raise ValueError(f"Working directory does not exist: {cwd}")
         if sandbox not in {"read-only", "workspace-write"}:
             raise ValueError("sandbox must be 'read-only' or 'workspace-write'.")
+        effective_timeout = _resolve_timeout(timeout_sec, 1800.0)
 
         defaults = read_codex_defaults()
         expected_model = model or defaults.get("default_model")
@@ -871,7 +909,7 @@ class CodexAppServerClient:
                     reasoning_effort=reasoning_effort,
                     sandbox=sandbox,
                     thread_id=thread_id,
-                    timeout_sec=timeout_sec,
+                    timeout_sec=effective_timeout,
                     progress_cb=_on_progress,
                     milestone_cb=_on_milestone,
                     _telemetry_tool="codex_start_task",

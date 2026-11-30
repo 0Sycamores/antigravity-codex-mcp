@@ -87,6 +87,8 @@ Copy the bundled Rule and Skill into your Antigravity global config directory:
 
 ## Development & Testing
 
+- **Timeout Protection**: Defaults to generous idle timeouts (`codex_ask`: 600s, `codex_run_task`: 900s, `codex_start_task`: 1800s; override via `CODEX_DEFAULT_TIMEOUT_SEC`) that automatically extend whenever Codex emits active progress events so long-thinking runs are never cut short.
+
 ```powershell
 python -m unittest discover -s tests -v
 cd ui && npm install && npm run build
