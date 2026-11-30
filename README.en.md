@@ -44,7 +44,15 @@ Clean separation of concerns: the **right auxiliary pane (`codex_open_status`)**
 ### Right Auxiliary Pane (Execution-Only · Running Orb → Completed Checkmark Ring)
 ![Codex Monitor Right Sidebar](./docs/images/dashboard-sidebar.png)
 
-### Global Dashboard — Light Theme (with Official 5h & Weekly Quota)
+### Official 5-Hour & Weekly Codex Quota (Live Official RPC · Zero LLM Tokens)
+
+Reads live subscription rate limits directly from OpenAI's official local `codex app-server --stdio` RPC (`account/rateLimits/read`, 60s cache, zero reverse-engineering) via the app-only tool `codex_app_quota`:
+- **5-Hour Window & Weekly (7d) Limit**: Remaining/used percentages, color-coded threshold bars (`<70%` blue, `>=70%` amber, `>=90%` coral), and exact reset countdowns/timestamps.
+- **Plan & Reset Credits**: Shows active plan tier (`PLUS` / `PRO` / `TEAM`) and available free reset credits; gracefully notes pay-as-you-go status when `CODEX_ALLOW_API_KEY=1` is enabled.
+
+![Official Codex Quota](./docs/images/quota-overview.png)
+
+### Global Dashboard — Light Theme
 ![Codex Monitor Light](./docs/images/dashboard-light.png)
 
 ### Global Dashboard — Dark Theme

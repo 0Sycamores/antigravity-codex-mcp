@@ -50,11 +50,21 @@
 
 ![Codex Monitor Right Sidebar](./docs/images/dashboard-sidebar.png)
 
-### 2. 左侧全局大盘 — 浅色主题（含官方 5h 额度 & 周额度）
+### 2. Codex 官方 5 小时额度 & 周额度实时监控（双主题 · 中英切换）
+
+直接通过 OpenAI 官方本地 `codex app-server --stdio` 的原生 **`account/rateLimits/read`** RPC 读取订阅配额（**零逆向、零抓包、不接触凭证**），内置 60 秒本地内存缓存，全程经由 `app`-only 工具 `codex_app_quota` 拉取，**不消耗主模型 Token**：
+
+- **5 小时滑动窗口额度**：实时展示剩余百分比、已用占比、语义水位条（正常蓝 / `>=70%` 暖琥珀 / `>=90%` 珊瑚红）及精确重置倒计时（如 `2h 18m 后重置`）。
+- **周额度（7 天窗口）**：实时展示剩余与已用占比，以及精确重置日期时间（如 `12-03 20:27 重置`）。
+- **订阅与免费重置券**：自动识别当前官方订阅类型（如 `PLUS` / `PRO` / `TEAM`）与官方赠送的免费重置券次数；若开启 `CODEX_ALLOW_API_KEY=1` 走官方 API Key 按量计费，则自动友好提示无窗口限制。
+
+![Official Codex Quota](./docs/images/quota-overview.png)
+
+### 3. 左侧全局大盘 — 浅色主题（Light）
 
 ![Codex Monitor Light](./docs/images/dashboard-light.png)
 
-### 3. 左侧全局大盘 — 深色主题（Dark）
+### 4. 左侧全局大盘 — 深色主题（Dark）
 
 ![Codex Monitor Dark](./docs/images/dashboard-dark.png)
 
