@@ -398,49 +398,74 @@ def _read_ui_resource(uri: str) -> str:
     return target.read_text(encoding="utf-8")
 
 
+def _require_str(args: dict[str, Any], key: str) -> str:
+    val = args.get(key)
+    if not isinstance(val, str) or not val.strip():
+        raise ValueError(f"Parameter '{key}' must be a non-empty string.")
+    return val
+
+
+def _optional_timeout(args: dict[str, Any], maximum: float) -> float | None:
+    raw = args.get("timeout_sec")
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        raise ValueError("Parameter 'timeout_sec' must be a number.")
+    if raw < 10 or raw > maximum:
+        raise ValueError(f"Parameter 'timeout_sec' must be between 10 and {int(maximum)}.")
+    return float(raw)
+
+
 def _call_tool(client: CodexAppServerClient, name: str, args: dict[str, Any]) -> dict[str, Any]:
     if name in {"codex_list_models", "codex_app_models"}:
         return client.list_models()
     if name == "codex_ask":
         return client.ask(
-            prompt=args["prompt"],
+            prompt=_require_str(args, "prompt"),
             model=args.get("model"),
             reasoning_effort=args.get("reasoning_effort"),
             thread_id=args.get("thread_id"),
             cwd=args.get("cwd"),
-            timeout_sec=args.get("timeout_sec"),
+            timeout_sec=_optional_timeout(args, 3600),
         )
     if name == "codex_run_task":
         return client.run_task(
-            prompt=args["prompt"],
-            cwd=args["cwd"],
+            prompt=_require_str(args, "prompt"),
+            cwd=_require_str(args, "cwd"),
             model=args.get("model"),
             reasoning_effort=args.get("reasoning_effort"),
             sandbox=args.get("sandbox", "workspace-write"),
             thread_id=args.get("thread_id"),
-            timeout_sec=args.get("timeout_sec"),
+            timeout_sec=_optional_timeout(args, 3600),
         )
     if name == "codex_start_task":
         return client.start_task(
-            prompt=args["prompt"],
-            cwd=args["cwd"],
+            prompt=_require_str(args, "prompt"),
+            cwd=_require_str(args, "cwd"),
             model=args.get("model"),
             reasoning_effort=args.get("reasoning_effort"),
             sandbox=args.get("sandbox", "workspace-write"),
             thread_id=args.get("thread_id"),
-            timeout_sec=args.get("timeout_sec"),
+            timeout_sec=_optional_timeout(args, 7200),
         )
     if name == "codex_task_status":
-        return client.task_status(job_id=args["job_id"])
+        return client.task_status(job_id=_require_str(args, "job_id"))
     if name == "codex_cancel_task":
-        return client.cancel_task(job_id=args["job_id"])
+        return client.cancel_task(job_id=_require_str(args, "job_id"))
     if name in {"codex_manage_threads", "codex_app_threads"}:
         return client.manage_threads(
-            action=args["action"],
+            action=_require_str(args, "action"),
             thread_id=args.get("thread_id"),
         )
     if name in {"codex_open_monitor", "codex_open_status", "codex_get_telemetry"}:
-        return client.get_telemetry(limit=int(args.get("limit") or 60))
+        raw_limit = args.get("limit")
+        if raw_limit is None:
+            limit = 60
+        elif isinstance(raw_limit, bool) or not isinstance(raw_limit, int) or raw_limit < 1 or raw_limit > 200:
+            raise ValueError("Parameter 'limit' must be an integer between 1 and 200.")
+        else:
+            limit = raw_limit
+        return client.get_telemetry(limit=limit)
     if name == "codex_clear_telemetry":
         return client.clear_telemetry()
     if name == "codex_app_health":

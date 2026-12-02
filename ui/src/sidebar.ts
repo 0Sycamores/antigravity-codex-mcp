@@ -1,10 +1,13 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import { onLangChange, t, toggleLang } from "./i18n.js";
-import { ParticleOrb, type OrbState } from "./particle-orb.js";
+import { ICONS, stepKindIcon } from "./icons.js";
+import { ParticleOrb, resolveOrbPhase, type OrbState } from "./particle-orb.js";
 import {
   applyThemeFromContext,
+  copyWithFeedback,
   escapeHtml,
   extractStructuredPayload,
+  flashCopyButton,
   formatClockTime,
   formatDuration,
   formatTokens,
@@ -23,51 +26,47 @@ ${FROSTED_BASE_CSS}
 body { padding: 10px; }
 .sb-card { display: grid; gap: 11px; padding: 13px 14px; }
 .sb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sb-head-left { display: flex; align-items: center; gap: 7px; }
+.sb-head-left { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .sb-head-title { font-size: 12px; font-weight: 600; color: var(--fg-muted); }
 .sb-badge {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px;
   font-size: 11px; font-weight: 600; background: var(--fg-surface-2); color: var(--fg-muted);
 }
-.sb-hero { display: flex; align-items: center; gap: 12px; }
-.sb-orb { width: 50px; height: 50px; flex: none; display: grid; place-items: center; }
-.sb-info { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.phase-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 600;
+}
+.sb-hero { display: flex; align-items: center; gap: 11px; }
+.sb-orb { width: 38px; height: 38px; flex: none; display: grid; place-items: center; }
+.sb-info { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .sb-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.sb-title { font-size: 14.5px; font-weight: 650; color: var(--fg-text); letter-spacing: -0.01em; }
+.sb-title { font-size: 14px; font-weight: 650; color: var(--fg-text); letter-spacing: -0.01em; }
 .sb-meta { font-size: 11.5px; color: var(--fg-muted); flex: none; }
 .sb-prompt { font-size: 12px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .dot-progress { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
 .dot-pill {
-  height: 7px; border-radius: 999px; background: var(--fg-text); opacity: 0.78;
-  transition: width 260ms ease;
+  height: 6px; border-radius: 999px; background: var(--fg-text); opacity: 0.78;
+  transition: width 280ms cubic-bezier(.22,1,.36,1), background 200ms ease;
 }
-.dot-pill.is-running {
-  background: var(--fg-accent); opacity: 0.92;
-  animation: sb-breathe 1.8s ease-in-out infinite;
-}
-.dot-pill.is-done { background: var(--fg-ok); opacity: 0.85; }
-.dot-pill.is-failed { background: var(--fg-err); opacity: 0.85; }
-@keyframes sb-breathe { 0%, 100% { opacity: 0.95; } 50% { opacity: 0.55; } }
+.dot-pill.is-done { background: var(--fg-ok); opacity: 0.86; }
+.dot-pill.is-failed { background: var(--fg-err); opacity: 0.86; }
 .dot-ticks { display: flex; flex: 1; justify-content: space-between; align-items: center; gap: 4px; }
-.dot-tick { width: 4px; height: 4px; border-radius: 50%; background: var(--fg-border-strong); }
-.dot-tick.is-done { background: var(--fg-accent); opacity: 0.7; }
+.dot-tick { width: 3.5px; height: 3.5px; border-radius: 50%; background: var(--fg-border-strong); }
 
 .step-list { display: grid; gap: 3px; }
 .step-item {
   display: flex; align-items: center; gap: 8px;
   padding: 5px 8px; border-radius: 8px;
   font-size: 12px; color: var(--fg-muted);
+  transition: background 160ms ease, color 160ms ease;
 }
 .step-item.is-active { background: var(--fg-surface-2); color: var(--fg-text); font-weight: 550; }
-.step-icon { width: 14px; height: 14px; flex: none; display: grid; place-items: center; font-size: 11px; }
-.step-spinner {
-  width: 12px; height: 12px; border-radius: 50%;
-  border: 1.6px solid var(--fg-border-strong); border-top-color: var(--fg-text);
-  animation: sb-spin 0.9s linear infinite;
-}
-@keyframes sb-spin { to { transform: rotate(360deg); } }
+.step-icon { width: 15px; height: 15px; flex: none; display: grid; place-items: center; }
+.step-icon.is-pulse { animation: sb-pulse 1.5s ease-in-out infinite; }
+@keyframes sb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.42; } }
 .step-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .sb-files { display: grid; gap: 6px; padding-top: 2px; }
@@ -89,26 +88,87 @@ style.textContent = SIDEBAR_CSS;
 document.head.append(style);
 
 const root = document.getElementById("app") as HTMLDivElement;
-const app = new App({ name: "Codex Status", version: "2.1.0" }, {});
+const app = new App({ name: "Codex Status", version: "2.2.0" }, {});
 
 let snapshot: TelemetrySnapshot | null = null;
 let orb: ParticleOrb | null = null;
 let liveStartMono: number | null = null;
 let liveCallId: string | null = null;
-let liveHasSteps = false;
+let livePhase: OrbState = "idle";
 let currentCwd = "";
+let currentThreadId = "";
+let lastRenderSig = "";
+
+function phaseColor(phase: OrbState): string {
+  switch (phase) {
+    case "coding":
+      return "var(--fg-info)";
+    case "executing":
+      return "var(--fg-warn)";
+    case "completed":
+      return "var(--fg-ok)";
+    case "failed":
+      return "var(--fg-err)";
+    case "connecting":
+    case "thinking":
+      return "var(--fg-accent)";
+    default:
+      return "var(--fg-muted)";
+  }
+}
+
+function phaseBadgeLabel(phase: OrbState): string {
+  switch (phase) {
+    case "connecting":
+      return t("phaseConnecting");
+    case "thinking":
+      return t("phaseThinking");
+    case "coding":
+      return t("phaseCoding");
+    case "executing":
+      return t("phaseExecuting");
+    case "completed":
+      return t("phaseCompleted");
+    case "failed":
+      return t("phaseFailed");
+    default:
+      return t("phaseIdle");
+  }
+}
+
+function phaseTitle(phase: OrbState, elapsed: string): string {
+  switch (phase) {
+    case "connecting":
+      return t("orbWaiting", { time: elapsed });
+    case "thinking":
+      return t("orbThinking", { time: elapsed });
+    case "coding":
+      return t("orbCoding", { time: elapsed });
+    case "executing":
+      return t("orbExecuting", { time: elapsed });
+    case "completed":
+      return t("orbCompleted");
+    case "failed":
+      return t("orbFailed");
+    default:
+      return t("orbIdle");
+  }
+}
 
 function mountShell(): void {
   orb?.destroy();
   orb = null;
+  lastRenderSig = "";
   root.innerHTML = `
-    <section class="fg-shell sb-card">
+    <section class="fg-shell sb-card" id="sb-card">
       <div class="sb-head">
         <div class="sb-head-left">
-          <span class="sb-head-title" id="sb-head-title">${escapeHtml(t("sidebarHeader"))}</span>
+          <span class="sb-head-title">${escapeHtml(t("sidebarHeader"))}</span>
           <span class="sb-badge mono tabular" id="sb-count">0</span>
+          <span class="phase-pill" id="sb-phase"></span>
         </div>
         <div class="controls">
+          <button type="button" class="btn btn-subtle" id="sb-copy-thread" hidden>${ICONS.copy}<span>Thread</span></button>
           ${renderLangButton()}
         </div>
       </div>
@@ -132,16 +192,41 @@ function mountShell(): void {
   const canvas = document.getElementById("sb-orb-canvas") as HTMLCanvasElement | null;
   if (canvas) {
     try {
-      orb = new ParticleOrb(canvas, 50, 30);
+      orb = new ParticleOrb(canvas, 36, 26);
     } catch {
       orb = null;
     }
   }
-  renderState();
+  renderState(true);
 }
 
-function renderRecord(rec: TelemetryRecord | null, isRunning: boolean): void {
+function renderRecord(rec: TelemetryRecord | null, isRunning: boolean, force = false): void {
+  const sig = rec
+    ? JSON.stringify([
+        isRunning,
+        rec.call_id,
+        rec.status,
+        rec.model,
+        rec.duration_ms,
+        rec.progress_note,
+        rec.error,
+        rec.steps?.length || 0,
+        rec.steps?.[rec.steps.length - 1]?.label || "",
+        rec.changed_files?.length || 0,
+      ])
+    : "empty";
+  if (!force && sig === lastRenderSig) {
+    if (isRunning && rec) {
+      liveStartMono = performance.now() - (rec.elapsed_ms || 0);
+    }
+    return;
+  }
+  lastRenderSig = sig;
+
+  const cardEl = document.getElementById("sb-card");
   const countEl = document.getElementById("sb-count");
+  const phaseEl = document.getElementById("sb-phase");
+  const copyBtn = document.getElementById("sb-copy-thread") as HTMLButtonElement | null;
   const titleEl = document.getElementById("sb-title");
   const metaEl = document.getElementById("sb-meta");
   const promptEl = document.getElementById("sb-prompt");
@@ -152,11 +237,20 @@ function renderRecord(rec: TelemetryRecord | null, isRunning: boolean): void {
   const footEl = document.getElementById("sb-foot");
 
   if (!rec) {
+    livePhase = "idle";
     orb?.setState("idle");
+    cardEl?.classList.remove("fg-live-glow");
     liveStartMono = null;
     liveCallId = null;
     currentCwd = "";
+    currentThreadId = "";
+    if (copyBtn) copyBtn.hidden = true;
     if (countEl) countEl.textContent = "0";
+    if (phaseEl) {
+      phaseEl.textContent = t("phaseIdle");
+      phaseEl.style.color = "var(--fg-muted)";
+      phaseEl.style.background = "var(--fg-surface-2)";
+    }
     if (titleEl) titleEl.textContent = t("orbIdle");
     if (metaEl) metaEl.textContent = "";
     if (promptEl) promptEl.textContent = t("orbIdleSub");
@@ -169,38 +263,49 @@ function renderRecord(rec: TelemetryRecord | null, isRunning: boolean): void {
   }
 
   currentCwd = rec.cwd || "";
+  currentThreadId = rec.thread_id || "";
+  if (copyBtn) copyBtn.hidden = !currentThreadId;
+
   const steps = rec.steps || [];
-  const state: OrbState = isRunning ? "running" : rec.status === "completed" ? "completed" : "failed";
-  orb?.setState(state);
+  const phase = resolveOrbPhase(isRunning, rec.status, steps);
+  const tone = phaseColor(phase);
+  livePhase = phase;
+  orb?.setState(phase);
+  cardEl?.classList.toggle("fg-live-glow", isRunning);
 
   if (countEl) countEl.textContent = String(steps.length || (isRunning ? 1 : 0));
+  if (phaseEl) {
+    phaseEl.textContent = phaseBadgeLabel(phase);
+    phaseEl.style.color = tone;
+    phaseEl.style.background = `color-mix(in srgb, ${tone} 13%, transparent)`;
+  }
 
   if (isRunning) {
     liveCallId = rec.call_id;
     liveStartMono = performance.now() - (rec.elapsed_ms || 0);
-    liveHasSteps = steps.length > 0;
     const elapsed = formatDuration(rec.elapsed_ms || 0);
     const pct = Math.min(92, 16 + steps.length * 14);
-    if (titleEl) {
-      titleEl.textContent = liveHasSteps ? t("orbRunning", { time: elapsed }) : t("orbWaiting", { time: elapsed });
-    }
+    if (titleEl) titleEl.textContent = phaseTitle(phase, elapsed);
     if (metaEl) metaEl.textContent = `${rec.model || "codex"} · ${pct}%`;
     if (progEl) {
       const ticks = 12;
       const done = Math.max(1, Math.round((pct / 100) * ticks));
       progEl.innerHTML = `<div class="dot-progress">
-        <div class="dot-pill is-running" style="width:${Math.max(18, Math.round(pct * 0.48))}%"></div>
-        <div class="dot-ticks">${Array.from({ length: ticks }, (_, i) => `<span class="dot-tick ${i < done ? "is-done" : ""}"></span>`).join("")}</div>
+        <div class="dot-pill shimmer-bar" style="width:${Math.max(18, Math.round(pct * 0.52))}%;background:${tone};opacity:0.94;"></div>
+        <div class="dot-ticks">${Array.from(
+          { length: ticks },
+          (_, i) => `<span class="dot-tick" style="${i < done ? `background:${tone};opacity:0.7;` : ""}"></span>`,
+        ).join("")}</div>
       </div>`;
     }
   } else {
     liveStartMono = null;
     liveCallId = null;
-    if (titleEl) titleEl.textContent = state === "completed" ? t("orbCompleted") : t("orbFailed");
+    if (titleEl) titleEl.textContent = phaseTitle(phase, "");
     if (metaEl) metaEl.textContent = `${rec.model || "codex"} · ${formatDuration(rec.duration_ms)}`;
     if (progEl) {
       progEl.innerHTML = `<div class="dot-progress">
-        <div class="dot-pill ${state === "completed" ? "is-done" : "is-failed"}" style="width:100%"></div>
+        <div class="dot-pill ${phase === "completed" ? "is-done" : "is-failed"}" style="width:100%"></div>
       </div>`;
     }
   }
@@ -216,8 +321,10 @@ function renderRecord(rec: TelemetryRecord | null, isRunning: boolean): void {
       ? `<div class="step-list">${shown
           .map((step, i) => {
             const active = isRunning && i === shown.length - 1;
+            const iconHtml = active ? stepKindIcon(step.kind) : ICONS.check;
+            const iconColor = active ? tone : "var(--fg-ok)";
             return `<div class="step-item ${active ? "is-active" : ""}">
-              <span class="step-icon">${active ? '<span class="step-spinner"></span>' : "✓"}</span>
+              <span class="step-icon ${active ? "is-pulse" : ""}" style="color:${iconColor};">${iconHtml}</span>
               <span class="step-label" title="${escapeHtml(step.label)}">${escapeHtml(step.label)}</span>
               <span class="mono subtle" style="font-size:10.5px;">${escapeHtml(formatClockTime(step.ts))}</span>
             </div>`;
@@ -249,15 +356,15 @@ function renderRecord(rec: TelemetryRecord | null, isRunning: boolean): void {
   }
 }
 
-function renderState(): void {
+function renderState(force = false): void {
   if (!snapshot) return;
   const active = snapshot.active_calls[0];
   if (active) {
-    renderRecord(active, true);
+    renderRecord(active, true, force);
     return;
   }
   const latest = snapshot.history[0] || null;
-  renderRecord(latest, false);
+  renderRecord(latest, false, force);
 }
 
 async function fetchTelemetry(): Promise<void> {
@@ -280,6 +387,11 @@ root.addEventListener("click", async (event) => {
     toggleLang();
     return;
   }
+  if (button.id === "sb-copy-thread" && currentThreadId) {
+    await copyWithFeedback(currentThreadId, "Thread ID");
+    flashCopyButton(button);
+    return;
+  }
   if (button.dataset.file) {
     await openFileInAuxPane(app, currentCwd, button.dataset.file);
     return;
@@ -296,14 +408,20 @@ root.addEventListener("click", async (event) => {
 onLangChange(() => mountShell());
 
 window.setInterval(() => {
-  if (liveStartMono === null || !liveCallId) return;
+  if (document.hidden || liveStartMono === null || !liveCallId) return;
   const titleEl = document.getElementById("sb-title");
   if (!titleEl) return;
   const elapsed = formatDuration(performance.now() - liveStartMono);
-  titleEl.textContent = liveHasSteps ? t("orbRunning", { time: elapsed }) : t("orbWaiting", { time: elapsed });
+  titleEl.textContent = phaseTitle(livePhase, elapsed);
 }, 250);
 
-window.setInterval(() => void fetchTelemetry(), 2500);
+window.setInterval(() => {
+  if (!document.hidden) void fetchTelemetry();
+}, 2500);
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void fetchTelemetry();
+});
 
 app.ontoolresult = (result) => {
   const data = extractStructuredPayload<TelemetrySnapshot>(result);

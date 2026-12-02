@@ -1,23 +1,77 @@
 /**
- * High-DPI 4-state morphing particle orb:
- * - running:   3D rotating Fibonacci constellation sphere with depth-faded edges
- * - completed: Smoothly morphs into a crisp dotted circle ring + animated center checkmark
- * - idle:      Subtle dotted ring with a quiet center dot
- * - failed:    Coral dotted ring with a crisp center cross
+ * High-DPI 7-state phase-aware morphing particle orb (36px sidebar / 40px dashboard):
+ * - idle:       Quiet slowly-drifting starlight breathing ring
+ * - connecting: Compact breathing kernel with expanding sonar radar ripples
+ * - thinking:   3D rotating Fibonacci neural sphere with synapse light pulses
+ * - coding:     Dual inclined atomic orbital streams (Orbital Helix)
+ * - executing:  High-energy kinetic core with faster spin & amber spark nodes
+ * - completed:  Elastic burst -> dotted circle ring + animated center checkmark (auto-halts rAF)
+ * - failed:     Damped horizontal tremor -> coral dotted ring + animated center cross (auto-halts rAF)
+ *
+ * Automatically pauses animation frames when document.hidden is true (0% background CPU).
  */
 
-export type OrbState = "idle" | "running" | "completed" | "failed";
+import type { CallStep } from "./shared.js";
+
+export type OrbState =
+  | "idle"
+  | "connecting"
+  | "thinking"
+  | "coding"
+  | "executing"
+  | "completed"
+  | "failed";
 
 interface Point3D {
   x: number;
   y: number;
   z: number;
-  phase: number;
-  radius: number;
   ringAngle: number;
+  orbitTrack: number;
+  orbitOffset: number;
+  radius: number;
+  phase: number;
 }
 
-function generateFibonacciSphere(count: number): Point3D[] {
+interface ProjectedPoint {
+  x: number;
+  y: number;
+  z: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  r: number;
+  idx: number;
+}
+
+export function resolveOrbPhase(
+  isRunning: boolean,
+  status?: string,
+  steps?: CallStep[],
+): OrbState {
+  if (!isRunning) {
+    if (!status) return "idle";
+    return status === "completed" ? "completed" : "failed";
+  }
+  const latest = steps?.length ? steps[steps.length - 1] : null;
+  if (!latest) return "connecting";
+  switch (latest.kind) {
+    case "fileChange":
+      return "coding";
+    case "commandExecution":
+      return "executing";
+    case "reasoning":
+    case "plan":
+    case "webSearch":
+    case "mcpToolCall":
+    case "dynamicToolCall":
+    case "agentMessage":
+    default:
+      return "thinking";
+  }
+}
+
+function generatePoints(count: number): Point3D[] {
   const points: Point3D[] = [];
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
   for (let i = 0; i < count; i++) {
@@ -28,9 +82,11 @@ function generateFibonacciSphere(count: number): Point3D[] {
       x: Math.cos(theta) * ringRadius,
       y,
       z: Math.sin(theta) * ringRadius,
-      phase: (i * 0.73) % (Math.PI * 2),
-      radius: i % 5 === 0 ? 1.8 : i % 3 === 0 ? 1.3 : 0.95,
       ringAngle: (i / count) * Math.PI * 2 - Math.PI / 2,
+      orbitTrack: i % 2,
+      orbitOffset: (i / count) * Math.PI * 2,
+      radius: i % 5 === 0 ? 1.55 : i % 3 === 0 ? 1.15 : 0.85,
+      phase: (i * 0.83) % (Math.PI * 2),
     });
   }
   return points;
@@ -45,28 +101,40 @@ export class ParticleOrb {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private points: Point3D[];
-  private state: OrbState = "idle";
   private size: number;
-  private rafId = 0;
-  private angleY = 0;
-  private angleX = 0.28;
-  private lastTime = 0;
-  private morph = 1; // 0 = 3D sphere (running), 1 = 2D dotted ring (completed / idle / failed)
-  private iconProgress = 1; // 0 -> 1 stroke reveal for checkmark / cross
+  private state: OrbState = "idle";
+  private prevState: OrbState = "idle";
   private hasInitialState = false;
+  private trans = 1;
+  private iconProgress = 1;
+  private burst = 0;
+  private shake = 0;
+  private angleY = 0.8;
+  private angleX = 0.25;
+  private rafId = 0;
+  private lastTime = 0;
   private reducedMotion: boolean;
+  private boundVisHandler: () => void;
 
-  constructor(canvas: HTMLCanvasElement, size = 48, pointCount = 30) {
+  constructor(canvas: HTMLCanvasElement, size = 38, pointCount = 26) {
     this.canvas = canvas;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("2D canvas context unavailable");
     this.ctx = ctx;
     this.size = size;
-    this.points = generateFibonacciSphere(pointCount);
+    this.points = generatePoints(pointCount);
     this.reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     this.setupCanvas();
+    this.boundVisHandler = () => {
+      if (document.hidden) {
+        this.stopLoop();
+      } else {
+        this.schedule();
+      }
+    };
+    document.addEventListener("visibilitychange", this.boundVisHandler);
     this.schedule();
   }
 
@@ -83,8 +151,11 @@ export class ParticleOrb {
     if (!this.hasInitialState) {
       this.hasInitialState = true;
       this.state = next;
-      this.morph = next === "running" ? 0 : 1;
+      this.prevState = next;
+      this.trans = 1;
       this.iconProgress = next === "completed" || next === "failed" ? 1 : 0;
+      this.burst = 0;
+      this.shake = 0;
       this.schedule();
       return;
     }
@@ -92,10 +163,15 @@ export class ParticleOrb {
       if (!this.rafId) this.drawFrame(performance.now() / 1000, 0.016);
       return;
     }
-    const prev = this.state;
+    this.prevState = this.state;
     this.state = next;
-    if (next === "completed" || next === "failed") {
-      this.iconProgress = prev === "running" ? 0 : 0.35;
+    this.trans = this.reducedMotion ? 1 : 0;
+    if (next === "completed") {
+      this.iconProgress = this.reducedMotion ? 1 : 0;
+      this.burst = this.reducedMotion ? 0 : 1;
+    } else if (next === "failed") {
+      this.iconProgress = this.reducedMotion ? 1 : 0;
+      this.shake = this.reducedMotion ? 0 : 1;
     }
     this.schedule();
   }
@@ -104,11 +180,19 @@ export class ParticleOrb {
     this.drawFrame(performance.now() / 1000, 0);
   }
 
+  private stopLoop(): void {
+    if (this.rafId) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+  }
+
   private schedule(): void {
-    if (this.rafId) return;
+    if (this.rafId || document.hidden) return;
     this.lastTime = performance.now();
     const tick = (now: number) => {
       this.rafId = 0;
+      if (document.hidden) return;
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
       this.lastTime = now;
       const keepGoing = this.drawFrame(now / 1000, dt);
@@ -120,201 +204,307 @@ export class ParticleOrb {
   }
 
   public destroy(): void {
-    if (this.rafId) {
-      window.cancelAnimationFrame(this.rafId);
-      this.rafId = 0;
-    }
+    this.stopLoop();
+    document.removeEventListener("visibilitychange", this.boundVisHandler);
   }
 
-  private resolvePalette(): { dot: string; accent: string; line: string; ring: string; icon: string } {
-    const isDark = document.documentElement.dataset.theme === "dark";
-    if (this.state === "failed") {
-      return isDark
-        ? { dot: "248, 113, 113", accent: "252, 165, 165", line: "248, 113, 113", ring: "248, 113, 113", icon: "248, 113, 113" }
-        : { dot: "220, 38, 38", accent: "239, 68, 68", line: "220, 38, 38", ring: "220, 38, 38", icon: "220, 38, 38" };
-    }
-    if (isDark) {
+  private posForState(
+    st: OrbState,
+    p: Point3D,
+    t: number,
+    cx: number,
+    cy: number,
+    R: number,
+  ): Omit<ProjectedPoint, "idx"> {
+    if (st === "thinking") {
+      const cosY = Math.cos(this.angleY);
+      const sinY = Math.sin(this.angleY);
+      const cosX = Math.cos(this.angleX);
+      const sinX = Math.sin(this.angleX);
+      const w = 1 + Math.sin(t * 2.8 + p.phase) * 0.04;
+      const x1 = p.x * w * cosY - p.z * w * sinY;
+      const z1 = p.x * w * sinY + p.z * w * cosY;
+      const y2 = p.y * w * cosX - z1 * sinX;
+      const z2 = p.y * w * sinX + z1 * cosX;
+      const persp = 2.6 / (2.6 - z2);
       return {
-        dot: "226, 232, 240",
-        accent: "96, 165, 250",
-        line: "148, 163, 184",
-        ring: this.state === "completed" ? "148, 163, 184" : "100, 116, 139",
-        icon: "241, 245, 249",
+        x: cx + x1 * R * persp,
+        y: cy + y2 * R * persp,
+        z: z2,
+        rx: x1,
+        ry: y2,
+        rz: z2,
+        r: p.radius * (0.56 + (z2 + 1) * 0.3),
       };
     }
+    if (st === "coding") {
+      const dir = p.orbitTrack === 0 ? 1 : -1;
+      const a = p.orbitOffset + t * 2.2 * dir;
+      const tilt = p.orbitTrack === 0 ? 0.56 : -0.56;
+      const ex = Math.cos(a) * R * 1.05;
+      const ey = Math.sin(a) * R * 0.44;
+      const x = ex * Math.cos(tilt) - ey * Math.sin(tilt);
+      const y = ex * Math.sin(tilt) + ey * Math.cos(tilt);
+      const z = Math.sin(a);
+      return { x: cx + x, y: cy + y, z, rx: x / R, ry: y / R, rz: z, r: 0.95 + (z + 1) * 0.32 };
+    }
+    if (st === "executing") {
+      const ay = this.angleY * 1.75;
+      const cosY = Math.cos(ay);
+      const sinY = Math.sin(ay);
+      const pulse = 0.92 + Math.sin(t * 6.5 + p.phase) * 0.12;
+      const x1 = p.x * pulse * cosY - p.z * pulse * sinY;
+      const z1 = p.x * pulse * sinY + p.z * pulse * cosY;
+      const y2 = p.y * pulse;
+      const persp = 2.5 / (2.5 - z1);
+      return {
+        x: cx + x1 * R * persp,
+        y: cy + y2 * R * persp,
+        z: z1,
+        rx: x1,
+        ry: y2,
+        rz: z1,
+        r: p.radius * (0.62 + (z1 + 1) * 0.32),
+      };
+    }
+    if (st === "connecting") {
+      const a = p.ringAngle + t * 0.7;
+      const kR = R * (0.48 + Math.sin(t * 3.2 + p.phase) * 0.08);
+      return { x: cx + Math.cos(a) * kR, y: cy + Math.sin(a) * kR, z: 0.2, rx: 0, ry: 0, rz: 0, r: 0.95 };
+    }
+    if (st === "idle") {
+      const a = p.ringAngle + t * 0.12;
+      const breath = R * (0.94 + Math.sin(t * 1.4 + p.ringAngle * 2) * 0.03);
+      return { x: cx + Math.cos(a) * breath, y: cy + Math.sin(a) * breath, z: 0, rx: 0, ry: 0, rz: 0, r: 0.85 };
+    }
+    const burstScale = st === "completed" ? 1 + Math.sin(this.burst * Math.PI) * 0.14 : 1;
+    const shakeX = st === "failed" ? Math.sin(this.shake * Math.PI * 4) * this.shake * 2.4 : 0;
+    const ringR = R * 0.98 * burstScale;
     return {
-      dot: "30, 41, 59",
-      accent: "37, 99, 235",
-      line: "100, 116, 139",
-      ring: this.state === "completed" ? "148, 163, 184" : "148, 163, 184",
-      icon: "30, 41, 59",
+      x: cx + shakeX + Math.cos(p.ringAngle) * ringR,
+      y: cy + Math.sin(p.ringAngle) * ringR,
+      z: 0,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      r: 0.92,
     };
   }
 
+  private resolvePalette(): { main: string; acc: string; line: string } {
+    const isDark = document.documentElement.dataset.theme === "dark";
+    if (this.state === "failed") {
+      return isDark
+        ? { main: "248,113,113", acc: "252,165,165", line: "248,113,113" }
+        : { main: "220,38,38", acc: "239,68,68", line: "220,38,38" };
+    }
+    if (this.state === "completed") {
+      return isDark
+        ? { main: "148,163,184", acc: "52,211,153", line: "148,163,184" }
+        : { main: "100,116,139", acc: "5,150,105", line: "148,163,184" };
+    }
+    if (this.state === "executing") {
+      return isDark
+        ? { main: "226,232,240", acc: "251,191,36", line: "148,163,184" }
+        : { main: "30,41,59", acc: "217,119,6", line: "100,116,139" };
+    }
+    if (this.state === "coding") {
+      return isDark
+        ? { main: "226,232,240", acc: "56,189,248", line: "56,189,248" }
+        : { main: "30,41,59", acc: "2,132,199", line: "2,132,199" };
+    }
+    if (this.state === "thinking") {
+      return isDark
+        ? { main: "226,232,240", acc: "96,165,250", line: "148,163,184" }
+        : { main: "30,41,59", acc: "37,99,235", line: "100,116,139" };
+    }
+    if (this.state === "connecting") {
+      return isDark
+        ? { main: "148,163,184", acc: "96,165,250", line: "96,165,250" }
+        : { main: "71,85,105", acc: "37,99,235", line: "37,99,235" };
+    }
+    return isDark
+      ? { main: "148,163,184", acc: "148,163,184", line: "148,163,184" }
+      : { main: "148,163,184", acc: "100,116,139", line: "148,163,184" };
+  }
+
   private drawFrame(t: number, dt: number): boolean {
-    const ctx = this.ctx;
-    const size = this.size;
-    const cx = size / 2;
-    const cy = size / 2;
-    const targetMorph = this.state === "running" ? 0 : 1;
-
-    if (this.reducedMotion) {
-      this.morph = targetMorph;
-      this.iconProgress = 1;
-    } else {
-      const morphStep = dt * 2.4;
-      if (this.morph < targetMorph) this.morph = Math.min(targetMorph, this.morph + morphStep);
-      else if (this.morph > targetMorph) this.morph = Math.max(targetMorph, this.morph - morphStep);
-
+    const isDark = document.documentElement.dataset.theme === "dark";
+    if (!this.reducedMotion) {
+      this.angleY += dt * 1.1;
+      this.angleX = 0.26 + Math.sin(t * 0.85) * 0.22;
+      this.trans = Math.min(1, this.trans + dt * 2.5);
+      this.burst = Math.max(0, this.burst - dt * 2.2);
+      this.shake = Math.max(0, this.shake - dt * 2.4);
       if (this.state === "completed" || this.state === "failed") {
         this.iconProgress = Math.min(1, this.iconProgress + dt * 2.6);
-      } else {
-        this.iconProgress = Math.max(0, this.iconProgress - dt * 4);
       }
+    } else {
+      this.trans = 1;
+      this.iconProgress = 1;
+      this.burst = 0;
+      this.shake = 0;
+    }
 
-      if (this.morph < 0.99) {
-        this.angleY += dt * 1.15;
-        this.angleX = 0.26 + Math.sin(t * 0.9) * 0.24;
+    const ease = easeOutCubic(this.trans);
+    const ctx = this.ctx;
+    const s = this.size;
+    const cx = s / 2;
+    const cy = s / 2;
+    const R = s * 0.37;
+    const pal = this.resolvePalette();
+
+    ctx.clearRect(0, 0, s, s);
+
+    if (this.state === "connecting") {
+      for (let k = 0; k < 2; k++) {
+        const p = (t * 0.72 + k * 0.5) % 1;
+        const rr = R * (0.45 + p * 0.72);
+        ctx.strokeStyle = `rgba(${pal.acc}, ${((1 - p) * 0.45).toFixed(3)})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+        ctx.stroke();
       }
     }
 
-    const m = easeOutCubic(this.morph);
-    const sphereWeight = 1 - m;
-    ctx.clearRect(0, 0, size, size);
+    if (this.state === "completed" && this.burst > 0.01) {
+      ctx.strokeStyle = `rgba(${pal.acc}, ${(this.burst * 0.42).toFixed(3)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * (1 + (1 - this.burst) * 0.25), 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
-    const breathe = this.state === "running" ? 1 + Math.sin(t * 2.6) * 0.04 : 1;
-    const sphereR = size * 0.385 * breathe;
-    const ringR = size * 0.375;
-    const cosY = Math.cos(this.angleY);
-    const sinY = Math.sin(this.angleY);
-    const cosX = Math.cos(this.angleX);
-    const sinX = Math.sin(this.angleX);
-
-    const projected = this.points.map((p, idx) => {
-      const wobble = this.state === "running" ? 1 + Math.sin(t * 3.2 + p.phase) * 0.04 : 1;
-      const px = p.x * wobble;
-      const py = p.y * wobble;
-      const pz = p.z * wobble;
-
-      const x1 = px * cosY - pz * sinY;
-      const z1 = px * sinY + pz * cosY;
-      const y2 = py * cosX - z1 * sinX;
-      const z2 = py * sinX + z1 * cosX;
-
-      const perspective = 2.6 / (2.6 - z2);
-      const sx3d = cx + x1 * sphereR * perspective;
-      const sy3d = cy + y2 * sphereR * perspective;
-
-      const sxRing = cx + Math.cos(p.ringAngle) * ringR;
-      const syRing = cy + Math.sin(p.ringAngle) * ringR;
-
-      const sx = sx3d * sphereWeight + sxRing * m;
-      const sy = sy3d * sphereWeight + syRing * m;
-      const depth = (z2 + 1) / 2;
-      return { sx, sy, x: x1, y: y2, z: z2, depth, radius: p.radius, idx };
+    const rendered: ProjectedPoint[] = this.points.map((p, idx) => {
+      const cur = this.posForState(this.state, p, t, cx, cy, R);
+      if (ease >= 0.999) return { ...cur, idx };
+      const prev = this.posForState(this.prevState, p, t, cx, cy, R);
+      return {
+        x: prev.x + (cur.x - prev.x) * ease,
+        y: prev.y + (cur.y - prev.y) * ease,
+        z: prev.z + (cur.z - prev.z) * ease,
+        rx: cur.rx,
+        ry: cur.ry,
+        rz: cur.rz,
+        r: prev.r + (cur.r - prev.r) * ease,
+        idx,
+      };
     });
 
-    const palette = this.resolvePalette();
-
-    // 1. Constellation edges (fade out smoothly when morphing to dotted ring)
-    if (sphereWeight > 0.02) {
-      const maxDistSq = 0.78 * 0.78;
-      ctx.lineWidth = 0.65;
-      for (let i = 0; i < projected.length; i++) {
-        const a = projected[i];
-        for (let j = i + 1; j < projected.length; j++) {
-          const b = projected[j];
-          const dx = a.x - b.x;
-          const dy = a.y - b.y;
-          const dz = a.z - b.z;
-          const distSq = dx * dx + dy * dy + dz * dz;
-          if (distSq > maxDistSq) continue;
-          const prox = 1 - Math.sqrt(distSq) / 0.78;
-          const avgDepth = (a.depth + b.depth) * 0.5;
-          const alpha = prox * (0.06 + avgDepth * 0.34) * sphereWeight;
-          ctx.strokeStyle = `rgba(${palette.line}, ${alpha.toFixed(3)})`;
+    if (this.state === "thinking" || this.state === "executing") {
+      const edgeMul = this.state === "thinking" ? 1 : 0.65;
+      const activeSynapse = Math.floor(t * 5) % rendered.length;
+      ctx.lineWidth = 0.6;
+      for (let i = 0; i < rendered.length; i++) {
+        const a = rendered[i];
+        for (let j = i + 1; j < rendered.length; j++) {
+          const b = rendered[j];
+          const d2 = (a.rx - b.rx) ** 2 + (a.ry - b.ry) ** 2 + (a.rz - b.rz) ** 2;
+          if (d2 > 0.64) continue;
+          const prox = 1 - Math.sqrt(d2) / 0.8;
+          const isSynapse = this.state === "thinking" && (i === activeSynapse || j === activeSynapse);
+          const alpha = prox * (isSynapse ? 0.72 : 0.3) * edgeMul * ease;
+          ctx.strokeStyle = `rgba(${isSynapse ? pal.acc : pal.line}, ${alpha.toFixed(3)})`;
           ctx.beginPath();
-          ctx.moveTo(a.sx, a.sy);
-          ctx.lineTo(b.sx, b.sy);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
           ctx.stroke();
         }
       }
+    } else if (this.state === "coding") {
+      for (const tilt of [0.56, -0.56]) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(tilt);
+        ctx.strokeStyle = `rgba(${pal.acc}, ${(0.18 * ease).toFixed(3)})`;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, R * 1.05, R * 0.44, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
-    // 2. Nodes (3D depth-sized dots -> uniform crisp dotted ring)
-    projected.sort((a, b) => a.z - b.z);
-    for (const p of projected) {
-      const isAccent = this.state === "running" && p.idx % 6 === 0 && sphereWeight > 0.2;
-      const r3d = p.radius * (0.58 + p.depth * 0.58) * (size / 48);
-      const rRing = 1.05 * (size / 48);
-      const r = r3d * sphereWeight + rRing * m;
-
-      const alpha3d = 0.14 + p.depth * 0.82;
-      const alphaRing = this.state === "idle" ? 0.42 : 0.78;
-      const alpha = alpha3d * sphereWeight + alphaRing * m;
-
-      if (isAccent && p.depth > 0.55) {
-        const glow = (0.12 + 0.1 * Math.sin(t * 4 + p.idx)) * sphereWeight;
-        ctx.fillStyle = `rgba(${palette.accent}, ${glow.toFixed(3)})`;
+    rendered.sort((a, b) => a.z - b.z);
+    for (const p of rendered) {
+      const depth = (p.z + 1) / 2;
+      const isAcc =
+        (this.state === "thinking" && p.idx % 5 === 0) ||
+        (this.state === "coding" && p.idx % 4 === 0) ||
+        (this.state === "executing" && p.idx % 4 === 0) ||
+        (this.state === "connecting" && p.idx % 3 === 0);
+      const alpha =
+        this.state === "idle"
+          ? 0.25 + 0.25 * (0.5 + 0.5 * Math.sin(t * 1.6 + p.idx * 0.4))
+          : this.state === "completed" || this.state === "failed"
+            ? 0.76
+            : 0.22 + depth * 0.76;
+      if (isAcc && depth > 0.45) {
+        ctx.fillStyle = `rgba(${pal.acc}, 0.16)`;
         ctx.beginPath();
-        ctx.arc(p.sx, p.sy, r * 2.5, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.r * 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
-
-      const rgb = m > 0.5 ? palette.ring : isAccent ? palette.accent : palette.dot;
-      ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+      ctx.fillStyle = `rgba(${isAcc ? pal.acc : pal.main}, ${alpha.toFixed(3)})`;
       ctx.beginPath();
-      ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, p.r * (s / 38), 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 3. Center symbol in non-running states
-    if (m > 0.45) {
-      const symbolAlpha = Math.min(1, (m - 0.45) / 0.55);
-      if (this.state === "completed" && this.iconProgress > 0.01) {
-        const prog = easeOutCubic(this.iconProgress);
-        const s = size * 0.17;
-        const p1x = cx - s * 0.85, p1y = cy + s * 0.05;
-        const p2x = cx - s * 0.18, p2y = cy + s * 0.72;
-        const p3x = cx + s * 0.95, p3y = cy - s * 0.65;
-
-        ctx.strokeStyle = `rgba(${palette.icon}, ${(symbolAlpha * 0.92).toFixed(3)})`;
-        ctx.lineWidth = Math.max(1.8, size * 0.044);
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.beginPath();
-        ctx.moveTo(p1x, p1y);
-        if (prog <= 0.42) {
-          const k = prog / 0.42;
-          ctx.lineTo(p1x + (p2x - p1x) * k, p1y + (p2y - p1y) * k);
-        } else {
-          ctx.lineTo(p2x, p2y);
-          const k = (prog - 0.42) / 0.58;
-          ctx.lineTo(p2x + (p3x - p2x) * k, p2y + (p3y - p2y) * k);
-        }
-        ctx.stroke();
-      } else if (this.state === "failed" && this.iconProgress > 0.01) {
-        const s = size * 0.14 * easeOutCubic(this.iconProgress);
-        ctx.strokeStyle = `rgba(${palette.icon}, ${(symbolAlpha * 0.92).toFixed(3)})`;
-        ctx.lineWidth = Math.max(1.8, size * 0.044);
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(cx - s, cy - s);
-        ctx.lineTo(cx + s, cy + s);
-        ctx.moveTo(cx + s, cy - s);
-        ctx.lineTo(cx - s, cy + s);
-        ctx.stroke();
-      } else if (this.state === "idle") {
-        ctx.fillStyle = `rgba(${palette.ring}, ${(symbolAlpha * 0.55).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(2, size * 0.05), 0, Math.PI * 2);
-        ctx.fill();
+    if (this.state === "completed" && ease > 0.4) {
+      const prog = easeOutCubic(this.iconProgress);
+      const sz = s * 0.18;
+      const p1x = cx - sz * 0.82;
+      const p1y = cy + sz * 0.05;
+      const p2x = cx - sz * 0.16;
+      const p2y = cy + sz * 0.7;
+      const p3x = cx + sz * 0.92;
+      const p3y = cy - sz * 0.65;
+      ctx.strokeStyle = isDark ? "rgba(241,245,249,0.95)" : "rgba(15,23,42,0.92)";
+      ctx.lineWidth = Math.max(1.75, s * 0.05);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(p1x, p1y);
+      if (prog <= 0.42) {
+        const k = prog / 0.42;
+        ctx.lineTo(p1x + (p2x - p1x) * k, p1y + (p2y - p1y) * k);
+      } else {
+        ctx.lineTo(p2x, p2y);
+        const k = (prog - 0.42) / 0.58;
+        ctx.lineTo(p2x + (p3x - p2x) * k, p2y + (p3y - p2y) * k);
       }
+      ctx.stroke();
+    } else if (this.state === "failed" && ease > 0.4) {
+      const sz = s * 0.14 * easeOutCubic(this.iconProgress);
+      ctx.strokeStyle = `rgba(${pal.main}, 0.94)`;
+      ctx.lineWidth = Math.max(1.75, s * 0.05);
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(cx - sz, cy - sz);
+      ctx.lineTo(cx + sz, cy + sz);
+      ctx.moveTo(cx + sz, cy - sz);
+      ctx.lineTo(cx - sz, cy + sz);
+      ctx.stroke();
+    } else if (this.state === "idle") {
+      ctx.fillStyle = `rgba(${pal.main}, 0.45)`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(1.6, s * 0.048), 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    const stillTransitioning =
-      Math.abs(this.morph - targetMorph) > 0.005 ||
+    const settling =
+      this.trans < 0.995 ||
+      this.burst > 0.01 ||
+      this.shake > 0.01 ||
       ((this.state === "completed" || this.state === "failed") && this.iconProgress < 0.995);
-    return this.state === "running" || stillTransitioning;
+    const continuous =
+      this.state === "connecting" ||
+      this.state === "thinking" ||
+      this.state === "coding" ||
+      this.state === "executing" ||
+      this.state === "idle";
+    return continuous || settling;
   }
 }

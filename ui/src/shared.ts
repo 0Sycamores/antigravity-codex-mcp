@@ -6,16 +6,10 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import { unknown as unknownResult } from "zod/v4-mini";
 import { getLang, t } from "./i18n.js";
+import { ICONS } from "./icons.js";
 
-export const CODEX_MARK_SVG = `<svg class="brand-logo" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-  <rect x="2.5" y="2.5" width="19" height="19" rx="6" fill="currentColor" fill-opacity="0.1" stroke="currentColor" stroke-opacity="0.32" stroke-width="1.3"/>
-  <path d="M8.5 9.2 11.8 12l-3.3 2.8M12.8 14.8h3.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>`;
-
-export const SHIELD_SVG = `<svg class="icon-xs" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-  <path d="M8 1.6 13 3.7v3.8c0 3.2-2.1 5.6-5 6.9-2.9-1.3-5-3.7-5-6.9V3.7L8 1.6Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
-  <path d="m5.8 8.1 1.5 1.5 3-3.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>`;
+export const CODEX_MARK_SVG = ICONS.codexMark;
+export const SHIELD_SVG = ICONS.shield;
 
 export interface TokenUsage {
   input_tokens: number;
@@ -238,6 +232,9 @@ export function applyThemeFromContext(ctx: McpUiHostContext | undefined): void {
   if (ctx.styles?.variables) {
     applyHostStyleVariables(ctx.styles.variables);
   }
+  requestAnimationFrame(() => {
+    document.documentElement.dataset.ready = "1";
+  });
 }
 
 export function bindThemeLifecycle(app: App): void {
@@ -265,7 +262,23 @@ export function extractStructuredPayload<T = Record<string, any>>(toolResult: an
 
 export function renderLangButton(): string {
   const lang = getLang();
-  return `<button type="button" class="btn btn-subtle" data-toggle-lang aria-label="Switch language">${lang === "zh" ? "EN" : "中文"}</button>`;
+  return `<button type="button" class="btn btn-subtle" data-toggle-lang aria-label="Switch language">${ICONS.globe}<span>${lang === "zh" ? "EN" : "中文"}</span></button>`;
+}
+
+export function triggerButtonSpin(button: HTMLElement | null): void {
+  if (!button) return;
+  button.classList.remove("spin-once");
+  void button.offsetWidth;
+  button.classList.add("spin-once");
+}
+
+export function flashCopyButton(button: HTMLElement | null): void {
+  if (!button) return;
+  const prevHtml = button.innerHTML;
+  button.innerHTML = `<span class="pop-in inline-icon" style="color:var(--fg-ok);">${ICONS.check}</span><span>${escapeHtml(t("copiedShort"))}</span>`;
+  window.setTimeout(() => {
+    if (button.isConnected) button.innerHTML = prevHtml;
+  }, 1400);
 }
 
 export function renderModelBadge(model?: string | null): string {
@@ -516,11 +529,12 @@ export const FROSTED_BASE_CSS = `
   --fg-info: #38bdf8;
   --fg-bar-1: #60a5fa;
   --fg-bar-2: #34d399;
-  --fg-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 8px 24px rgba(0, 0, 0, 0.28);
+  --fg-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 10px 28px rgba(0, 0, 0, 0.34);
   --fg-scroll-thumb: rgba(226, 232, 240, 0.16);
   --fg-scroll-thumb-hover: rgba(226, 232, 240, 0.30);
 }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--fg-scroll-thumb) transparent; }
+html:not([data-ready="1"]) *, html:not([data-ready="1"]) *::before, html:not([data-ready="1"]) *::after { transition: none !important; }
 *::-webkit-scrollbar { width: 6px; height: 6px; }
 *::-webkit-scrollbar-track { background: transparent; }
 *::-webkit-scrollbar-thumb { background: var(--fg-scroll-thumb); border-radius: 999px; }
@@ -540,7 +554,10 @@ html, body {
 .muted { color: var(--fg-muted); }
 .subtle { color: var(--fg-subtle); }
 .brand-logo { width: 20px; height: 20px; color: var(--fg-accent); flex: none; }
-.icon-xs { width: 13px; height: 13px; flex: none; }
+.icon-xs { width: 13px; height: 13px; flex: none; display: inline-block; }
+.icon-sm { width: 14px; height: 14px; flex: none; display: inline-block; }
+.icon-md { width: 15px; height: 15px; flex: none; display: inline-block; }
+.inline-icon { display: inline-flex; align-items: center; }
 
 .fg-shell {
   background: var(--fg-surface);
@@ -548,7 +565,37 @@ html, body {
   border-radius: var(--fg-radius);
   box-shadow: var(--fg-shadow);
   min-width: 0;
+  transition: transform 180ms cubic-bezier(.22,1,.36,1), border-color 180ms ease, box-shadow 180ms ease;
 }
+.fg-lift:hover {
+  transform: translateY(-1.5px);
+  border-color: var(--fg-border-strong);
+}
+.fg-live-glow {
+  border-color: color-mix(in srgb, var(--fg-accent) 30%, var(--fg-border));
+  box-shadow: var(--fg-shadow), 0 0 0 1px color-mix(in srgb, var(--fg-accent) 12%, transparent);
+}
+
+.shimmer-bar { position: relative; overflow: hidden; }
+.shimmer-bar::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(105deg, transparent 20%, rgba(255,255,255,0.42) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: fg-shimmer 2.1s cubic-bezier(.4,0,.2,1) infinite;
+}
+@keyframes fg-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(120%); } }
+.spin-once svg { animation: fg-spin360 560ms cubic-bezier(.34,1.3,.64,1); }
+@keyframes fg-spin360 { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.pop-in { animation: fg-popin 240ms cubic-bezier(.22,1.4,.36,1); }
+@keyframes fg-popin { from { transform: scale(0.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+.skeleton {
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--fg-surface-2) 25%, color-mix(in srgb, var(--fg-border-strong) 40%, var(--fg-surface-2)) 50%, var(--fg-surface-2) 75%);
+  background-size: 200% 100%;
+  animation: fg-skel 1.4s ease-in-out infinite;
+}
+@keyframes fg-skel { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 

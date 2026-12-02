@@ -37,11 +37,11 @@
 
 ---
 
-## Interface Preview (v2.1 Frosted Graphite · 4-State Morphing Orb + 5h/Weekly Quota)
+## Interface Preview (v2.2 Frosted Graphite · 7-State Morphing Orb + Micro-Interactions + 5h/Weekly Quota)
 
-Clean separation of concerns: the **right auxiliary pane (`codex_open_status`)** shows only active/latest task execution with a 4-state morphing particle orb, while the **global dashboard (`codex_open_monitor`)** presents official 5h/weekly Codex quotas, 7-day trends, history, and thread controls.
+Clean separation of concerns: the **right auxiliary pane (`codex_open_status`)** shows only active/latest task execution with a compact 36px **7-state phase-aware morphing orb**, while the **global dashboard (`codex_open_monitor`)** presents 28px mini ring quota gauges, 7-day charts with frosted tooltips, history, and thread controls—all with zero-flicker DOM diffing and automatic background sleep.
 
-### Right Auxiliary Pane (Execution-Only · Running Orb → Completed Checkmark Ring)
+### Right Auxiliary Pane (Execution-Only · 7-State Morphing Orb & Typed Step Icons)
 ![Codex Monitor Right Sidebar](./docs/images/dashboard-sidebar.png)
 
 ### Official 5-Hour & Weekly Codex Quota (Live Official RPC · Zero LLM Tokens)
