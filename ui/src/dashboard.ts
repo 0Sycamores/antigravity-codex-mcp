@@ -15,6 +15,7 @@ import {
   formatTokens,
   FROSTED_BASE_CSS,
   openFileInAuxPane,
+  pulseReloaded,
   renderColorizedDiff,
   renderEffortPips,
   renderFileChips,
@@ -392,7 +393,7 @@ function renderShell(): void {
   root.innerHTML = `
     <div class="dash-wrap">
       <main class="dash">
-        <header class="fg-shell">
+        <header class="fg-shell" style="overflow:hidden;">
           <div class="topbar-inner">
             <div class="controls brand">
               ${CODEX_MARK_SVG}
@@ -419,6 +420,7 @@ function renderShell(): void {
                 .join("")}
             </div>
           </div>
+          <div class="top-loader" id="top-loader" aria-hidden="true"></div>
         </header>
 
         <div class="error" id="telemetry-error" role="status"></div>
@@ -1174,6 +1176,79 @@ root.addEventListener(
   true,
 );
 
+const busyRefreshIds = new Set<string>();
+
+async function runRefreshAction(
+  btnId: string,
+  busyLabel: string,
+  idleLabel: string,
+  targetIds: string[],
+  useTopLoader: boolean,
+  task: () => Promise<void>,
+): Promise<void> {
+  if (busyRefreshIds.has(btnId)) return;
+  busyRefreshIds.add(btnId);
+
+  const getBtn = () => document.getElementById(btnId) as HTMLButtonElement | null;
+  const getTargets = () =>
+    targetIds
+      .map((id) => {
+        const el = document.getElementById(id);
+        return (el?.querySelector<HTMLElement>(".fg-shell") || el) as HTMLElement | null;
+      })
+      .filter((el): el is HTMLElement => Boolean(el));
+
+  const loader = useTopLoader ? document.getElementById("top-loader") : null;
+  const startBtn = getBtn();
+  if (startBtn) {
+    startBtn.disabled = true;
+    startBtn.classList.add("is-spinning");
+    startBtn.innerHTML = `${ICONS.refresh}<span>${escapeHtml(busyLabel)}</span>`;
+  }
+  loader?.classList.add("is-active");
+  const loadingTargets = getTargets();
+  loadingTargets.forEach((el) => el.classList.add("is-reloading"));
+
+  let failed = false;
+  try {
+    await Promise.all([
+      task(),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 380)),
+    ]);
+  } catch {
+    failed = true;
+  } finally {
+    loader?.classList.remove("is-active");
+    loadingTargets.forEach((el) => el.classList.remove("is-reloading"));
+    getTargets().forEach((el) => el.classList.remove("is-reloading"));
+    busyRefreshIds.delete(btnId);
+  }
+
+  const endBtn = getBtn();
+  if (failed) {
+    if (endBtn) {
+      endBtn.disabled = false;
+      endBtn.classList.remove("is-spinning");
+      endBtn.innerHTML = `${ICONS.refresh}<span>${escapeHtml(idleLabel)}</span>`;
+    }
+    showToast(t("refreshFailed"));
+    return;
+  }
+
+  pulseReloaded(getTargets());
+  if (endBtn) {
+    endBtn.disabled = false;
+    endBtn.classList.remove("is-spinning");
+    endBtn.innerHTML = `<span class="pop-in inline-icon" style="color:var(--fg-ok);">${ICONS.check}</span><span>${escapeHtml(t("updated"))}</span>`;
+    window.setTimeout(() => {
+      const latestBtn = getBtn();
+      if (latestBtn && !busyRefreshIds.has(btnId)) {
+        latestBtn.innerHTML = `${ICONS.refresh}<span>${escapeHtml(idleLabel)}</span>`;
+      }
+    }, 1200);
+  }
+}
+
 root.addEventListener("click", async (event) => {
   const button = (event.target as HTMLElement).closest("button");
   if (!button) return;
@@ -1208,20 +1283,31 @@ root.addEventListener("click", async (event) => {
     return;
   }
   if (button.id === "refresh") {
-    triggerButtonSpin(button);
-    void fetchTelemetry();
-    void fetchQuota(true);
-    if (activeTab === "system") void fetchSystem();
+    const targets =
+      activeTab === "overview"
+        ? ["orb-hero", "overview-quota", "overview-kpis", "overview-chart"]
+        : activeTab === "timeline"
+          ? ["tab-timeline"]
+          : ["tab-system"];
+    void runRefreshAction("refresh", t("refreshing"), t("refresh"), targets, true, async () => {
+      await Promise.all([
+        fetchTelemetry(),
+        fetchQuota(true),
+        activeTab === "system" ? fetchSystem() : Promise.resolve(),
+      ]);
+    });
     return;
   }
   if (button.id === "refresh-quota") {
-    triggerButtonSpin(button);
-    void fetchQuota(true);
+    void runRefreshAction("refresh-quota", t("refreshing"), t("quotaRefresh"), ["overview-quota"], false, async () => {
+      await fetchQuota(true);
+    });
     return;
   }
   if (button.id === "refresh-health") {
-    triggerButtonSpin(button);
-    void fetchHealth();
+    void runRefreshAction("refresh-health", t("healthChecking"), t("healthRefresh"), ["tab-system"], false, async () => {
+      await fetchHealth();
+    });
     return;
   }
   if (button.id === "clear") {

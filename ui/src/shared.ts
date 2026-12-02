@@ -282,6 +282,16 @@ export function flashCopyButton(button: HTMLElement | null): void {
   }, 1400);
 }
 
+export function pulseReloaded(elements: (HTMLElement | null | undefined)[]): void {
+  for (const el of elements) {
+    if (!el) continue;
+    el.classList.remove("reloaded-flash");
+    void el.offsetWidth;
+    el.classList.add("reloaded-flash");
+    window.setTimeout(() => el.classList.remove("reloaded-flash"), 420);
+  }
+}
+
 export function renderModelBadge(model?: string | null): string {
   return `<span class="pill pill-mono pill-model">${escapeHtml(model || "default")}</span>`;
 }
@@ -588,9 +598,41 @@ html, body {
 }
 @keyframes fg-shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(120%); } }
 .spin-once svg { animation: fg-spin360 560ms cubic-bezier(.34,1.3,.64,1); }
+.is-spinning svg { animation: fg-spin360 720ms linear infinite; }
 @keyframes fg-spin360 { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 .pop-in { animation: fg-popin 240ms cubic-bezier(.22,1.4,.36,1); }
 @keyframes fg-popin { from { transform: scale(0.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+.top-loader {
+  position: relative; height: 2px; width: 100%; overflow: hidden;
+  background: transparent; opacity: 0; transition: opacity 180ms ease;
+}
+.top-loader.is-active { opacity: 1; }
+.top-loader::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: -38%; width: 38%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--fg-accent), transparent);
+  animation: fg-top-slide 1.05s cubic-bezier(.4,0,.2,1) infinite;
+}
+@keyframes fg-top-slide { 0% { left: -38%; } 100% { left: 100%; } }
+
+.is-reloading {
+  position: relative; overflow: hidden;
+  opacity: 0.74; transition: opacity 160ms ease;
+}
+.is-reloading::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 25%, color-mix(in srgb, var(--fg-accent) 10%, transparent) 50%, transparent 75%);
+  transform: translateX(-100%);
+  animation: fg-shimmer 1.1s ease-in-out infinite;
+}
+.reloaded-flash {
+  animation: fg-reloaded 400ms ease-out;
+}
+@keyframes fg-reloaded {
+  0% { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--fg-accent) 42%, transparent); }
+  100% { box-shadow: none; }
+}
 
 .skeleton {
   border-radius: 8px;
