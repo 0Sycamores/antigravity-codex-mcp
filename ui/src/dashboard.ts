@@ -134,7 +134,7 @@ body { padding: clamp(10px, 2vw, 20px); }
   font-size: 11.5px; color: var(--fg-subtle);
 }
 
-.chart-stage { position: relative; flex: 1; display: flex; flex-direction: column; padding-top: 18px; min-height: 170px; }
+.chart-stage { position: relative; flex: 1; display: flex; flex-direction: column; padding: 18px 0 4px; min-height: 176px; }
 .chart-gridlines {
   position: absolute; left: 0; right: 0; top: 36px; bottom: 26px;
   display: flex; flex-direction: column; justify-content: space-between; pointer-events: none;
@@ -183,7 +183,7 @@ body { padding: clamp(10px, 2vw, 20px); }
 .quota-item {
   display: flex; align-items: center; gap: 13px; padding: 12px 14px;
   border-radius: var(--fg-radius-sm);
-  background: var(--fg-surface-2); border: 1px solid var(--fg-border);
+  background: var(--fg-surface-soft); border: 1px solid var(--fg-border);
 }
 .quota-ring { width: 28px; height: 28px; flex: none; }
 .quota-body { flex: 1; min-width: 0; display: grid; gap: 6px; }
@@ -334,6 +334,35 @@ function mountOrb(): void {
   }
 }
 
+function renderQuotaSkeleton(): string {
+  return `<section class="fg-shell section">
+    <div class="section-head">
+      <span class="section-title">${ICONS.gauge}<h2>${escapeHtml(t("quotaTitle"))}</h2></span>
+      <div class="skeleton" style="height:22px;width:132px;border-radius:999px;"></div>
+    </div>
+    <div class="quota-grid">
+      ${[0, 1]
+        .map(
+          () => `<div class="quota-item">
+        <div class="skeleton" style="width:28px;height:28px;border-radius:50%;flex:none;"></div>
+        <div class="quota-body">
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <div class="skeleton" style="height:12px;width:72px;"></div>
+            <div class="skeleton" style="height:15px;width:64px;"></div>
+          </div>
+          <div class="skeleton" style="height:6px;width:100%;border-radius:999px;"></div>
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <div class="skeleton" style="height:11px;width:48px;"></div>
+            <div class="skeleton" style="height:11px;width:78px;"></div>
+          </div>
+        </div>
+      </div>`,
+        )
+        .join("")}
+    </div>
+  </section>`;
+}
+
 function renderSkeletonKpis(): string {
   return `<div class="kpi-grid">${Array.from(
     { length: 4 },
@@ -414,7 +443,7 @@ function renderShell(): void {
             <div class="orb-hero-foot mono tabular" id="orb-foot"></div>
           </section>
           <div id="live-overview"></div>
-          <div id="overview-quota"></div>
+          <div id="overview-quota">${quotaData ? renderQuotaCard() : renderQuotaSkeleton()}</div>
           <div id="overview-kpis">${renderSkeletonKpis()}</div>
           <div class="bento">
             <div class="bento-col">
@@ -532,7 +561,7 @@ function renderQuotaWindow(label: string, win: QuotaWindow | null | undefined, i
 
 function renderQuotaCard(): string {
   const q = quotaData;
-  if (!q) return "";
+  if (!q) return renderQuotaSkeleton();
   if (q.mode === "api_key") {
     return `<section class="fg-shell section">
       <div class="section-head"><span class="section-title">${ICONS.gauge}<h2>${escapeHtml(t("quotaTitle"))}</h2></span><span class="pill">API Key</span></div>
@@ -723,9 +752,14 @@ function updateOrbHero(snap: TelemetrySnapshot): void {
   const footEl = document.getElementById("orb-foot");
 
   if (chipEl) {
-    chipEl.textContent = phaseBadgeLabel(phase);
-    chipEl.style.color = tone;
-    chipEl.style.background = `color-mix(in srgb, ${tone} 13%, transparent)`;
+    if (primary) {
+      chipEl.hidden = false;
+      chipEl.textContent = phaseBadgeLabel(phase);
+      chipEl.style.color = tone;
+      chipEl.style.background = `color-mix(in srgb, ${tone} 12%, transparent)`;
+    } else {
+      chipEl.hidden = true;
+    }
   }
 
   const successRate = stats.total_calls ? Math.round((100 * stats.success_count) / stats.total_calls) : 100;
@@ -787,6 +821,9 @@ function updateOrbHero(snap: TelemetrySnapshot): void {
 
 function renderOverview(): void {
   if (!snapshot) return;
+  if (!quotaData && snapshot.quota) {
+    quotaData = snapshot.quota;
+  }
   const { active_calls, stats, defaults } = snapshot;
 
   setHtmlIfChanged(

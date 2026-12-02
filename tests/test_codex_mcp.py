@@ -464,6 +464,33 @@ class TestAppServerClient(unittest.TestCase):
             self.assertIn("th-stuck", str(ctx.exception))
             self.assertIn("without progress", str(ctx.exception))
 
+    def test_quota_disk_cache_and_swr_instant_return(self) -> None:
+        cache_path = Path(self.tmp) / "codex-mcp-quota-cache.json"
+        cached = {
+            "available": True,
+            "mode": "chatgpt_official",
+            "plan_type": "plus",
+            "primary": {"used_percent": 10, "remaining_percent": 90, "window_minutes": 300, "resets_at": 1800000000},
+            "secondary": {"used_percent": 40, "remaining_percent": 60, "window_minutes": 10080, "resets_at": 1800500000},
+            "reset_credits_available": 1,
+            "fetched_at": int(time.time()) - 10,
+        }
+        cache_path.write_text(json.dumps(cached), encoding="utf-8")
+        self.client._quota_cache_path = cache_path
+        self.client._quota_cache = None
+        self.client._load_quota_disk_cache()
+
+        # Fresh disk cache returns immediately without calling live RPC.
+        with mock.patch.object(self.client, "_fetch_rate_limits_live") as live_fetch:
+            q = self.client.get_rate_limits(force=False)
+            self.assertEqual(q["primary"]["remaining_percent"], 90)
+            self.assertEqual(q["secondary"]["remaining_percent"], 60)
+            live_fetch.assert_not_called()
+
+        # Telemetry snapshot includes cached quota for zero-CLS instant rendering.
+        snap = self.client.get_telemetry(limit=5)
+        self.assertEqual(snap["quota"]["primary"]["remaining_percent"], 90)
+
 
 class TestMcpFramingAndApps(unittest.TestCase):
     def test_initialize_tools_and_resources(self) -> None:

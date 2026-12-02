@@ -173,14 +173,15 @@ container holding the app. Specify either width or maxWidth, and either height o
         <span class="file-path">${o?`<span class="file-dir">${ue(o)}</span>`:""}<span class="file-name">${ue(r)}</span></span>
       </button>`}).join("")}</div>`:""}var ty;function ao(e,t=!1){let i=document.getElementById("fg-toast");i||(i=document.createElement("div"),i.id="fg-toast",i.setAttribute("role","status"),document.body.append(i)),window.clearTimeout(ty),i.hidden=!1,i.textContent=e,t||(ty=window.setTimeout(()=>{i.hidden=!0},3e3))}async function eS(e){try{await navigator.clipboard.writeText(e);return}catch{}let t=document.activeElement,i=document.createElement("textarea");i.value=e,i.readOnly=!0,i.style.cssText="position:fixed;opacity:0",document.body.append(i),i.select();try{if(!document.execCommand("copy"))throw new Error("Clipboard unavailable")}finally{i.remove(),t instanceof HTMLElement&&t.focus({preventScroll:!0})}}async function rf(e,t){try{await eS(e),ao(W("copied",{label:t}))}catch{ao(W("clipboardUnavailable",{label:t,value:e}),!0)}}function tS(e,t){let i=p=>p.replaceAll("\\","/"),o=/^(?:[a-z]:\/|\/)/i,r=i(t),n=o.test(r)?r:`${i(e).replace(/\/$/,"")}/${r}`;if(!o.test(r)&&!o.test(i(e)))return null;let a=/^[a-z]:\//i.test(n),s=n.startsWith("//"),c=n.split("/").map((p,f)=>a&&f===0?p:encodeURIComponent(p)).join("/"),u=new URL(`file:${a?"///":s?"":"//"}${c}`),l=decodeURIComponent(u.pathname);return{uri:u.href,path:a?l.slice(1).replaceAll("/","\\"):s?`\\\\${u.host}${l.replaceAll("/","\\")}`:l}}var rS=ib();async function sy(e,t,i){let o=null;try{if(o=tS(t,i),o){let r={method:"com.google.antigravity/toggle-aux-pane",params:{tabType:"fileView",uri:o.uri}},n=await e.request(r,rS,{timeout:2500});if(n&&typeof n=="object"&&"success"in n&&n.success===!1)throw new Error("File view unavailable");ao(W("openedFileView"));return}}catch{}await rf(o?.path||i,"Path")}var cy=`
 :root {
-  --fg-bg: var(--color-background-primary, #f3f5f8);
-  --fg-surface: var(--color-background-secondary, #ffffff);
-  --fg-surface-2: var(--color-background-tertiary, #f8fafc);
+  --fg-bg: #f5f7fa;
+  --fg-surface: #ffffff;
+  --fg-surface-2: #f8fafc;
+  --fg-surface-soft: #fafbfd;
   --fg-text: var(--color-text-primary, #0f172a);
   --fg-muted: var(--color-text-secondary, #64748b);
   --fg-subtle: var(--color-text-tertiary, #94a3b8);
-  --fg-border: var(--color-border-primary, rgba(15, 23, 42, 0.08));
-  --fg-border-strong: rgba(15, 23, 42, 0.15);
+  --fg-border: rgba(15, 23, 42, 0.075);
+  --fg-border-strong: rgba(15, 23, 42, 0.14);
   --fg-accent: #2563eb;
   --fg-accent-ink: #ffffff;
   --fg-ok: #059669;
@@ -189,7 +190,7 @@ container holding the app. Specify either width or maxWidth, and either height o
   --fg-info: #0284c7;
   --fg-bar-1: #2563eb;
   --fg-bar-2: #10b981;
-  --fg-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.04);
+  --fg-shadow: 0 1px 2px rgba(15, 23, 42, 0.035), 0 6px 18px rgba(15, 23, 42, 0.035);
   --fg-radius: 14px;
   --fg-radius-sm: 10px;
   --fg-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
@@ -198,14 +199,15 @@ container holding the app. Specify either width or maxWidth, and either height o
   --fg-scroll-thumb-hover: rgba(15, 23, 42, 0.28);
 }
 [data-theme="dark"] {
-  --fg-bg: var(--color-background-primary, #111318);
-  --fg-surface: var(--color-background-secondary, #171a21);
-  --fg-surface-2: var(--color-background-tertiary, #1f232d);
+  --fg-bg: #0f1217;
+  --fg-surface: #161a22;
+  --fg-surface-2: #1d222c;
+  --fg-surface-soft: #1a1f28;
   --fg-text: var(--color-text-primary, #f1f5f9);
   --fg-muted: var(--color-text-secondary, #94a3b8);
   --fg-subtle: var(--color-text-tertiary, #64748b);
-  --fg-border: var(--color-border-primary, rgba(226, 232, 240, 0.09));
-  --fg-border-strong: rgba(226, 232, 240, 0.18);
+  --fg-border: rgba(226, 232, 240, 0.085);
+  --fg-border-strong: rgba(226, 232, 240, 0.17);
   --fg-accent: #60a5fa;
   --fg-accent-ink: #0b1120;
   --fg-ok: #34d399;
@@ -288,7 +290,7 @@ html, body {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 2px 9px; border-radius: 999px;
   font-size: 11px; font-weight: 550; line-height: 1.5;
-  background: var(--fg-surface-2);
+  background: var(--fg-surface-soft);
   border: 1px solid var(--fg-border);
   color: var(--fg-muted);
   white-space: nowrap;
@@ -311,21 +313,22 @@ html, body {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   padding: 5px 10px; border-radius: 9px;
   border: 1px solid var(--fg-border);
-  background: var(--fg-surface-2);
+  background: var(--fg-surface);
   color: var(--fg-text);
   font: 550 12px/1.2 var(--fg-sans);
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease, transform 120ms ease;
 }
-.btn:hover { border-color: var(--fg-border-strong); }
+.btn:hover { background: var(--fg-surface-2); border-color: var(--fg-border-strong); }
+.btn:active { transform: scale(0.98); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .btn-subtle { background: transparent; color: var(--fg-muted); }
 .btn-subtle:hover { background: var(--fg-surface-2); color: var(--fg-text); }
 .btn-primary, .btn[aria-pressed="true"] {
   background: var(--fg-accent); color: var(--fg-accent-ink); border-color: transparent;
 }
-.btn-danger { color: var(--fg-err); }
-.btn-danger:hover { background: color-mix(in srgb, var(--fg-err) 10%, transparent); border-color: color-mix(in srgb, var(--fg-err) 30%, transparent); }
+.btn-danger { color: var(--fg-err); background: transparent; }
+.btn-danger:hover { background: color-mix(in srgb, var(--fg-err) 8%, transparent); border-color: color-mix(in srgb, var(--fg-err) 28%, transparent); }
 
 .segmented {
   display: inline-flex; align-items: center; gap: 2px;
@@ -507,7 +510,7 @@ body { padding: 10px; }
       <div id="sb-files"></div>
       <div id="sb-err"></div>
       <div class="sb-foot mono tabular" id="sb-foot"></div>
-    </section>`;let e=document.getElementById("sb-orb-canvas");if(e)try{zt=new bu(e,36,26)}catch{zt=null}cf(!0)}function uy(e,t,i=!1){let o=e?JSON.stringify([t,e.call_id,e.status,e.model,e.duration_ms,e.progress_note,e.error,e.steps?.length||0,e.steps?.[e.steps.length-1]?.label||"",e.changed_files?.length||0]):"empty";if(!i&&o===af){t&&e&&(an=performance.now()-(e.elapsed_ms||0));return}af=o;let r=document.getElementById("sb-card"),n=document.getElementById("sb-count"),a=document.getElementById("sb-phase"),s=document.getElementById("sb-copy-thread"),c=document.getElementById("sb-title"),u=document.getElementById("sb-meta"),l=document.getElementById("sb-prompt"),p=document.getElementById("sb-progress"),f=document.getElementById("sb-steps"),g=document.getElementById("sb-files"),m=document.getElementById("sb-err"),b=document.getElementById("sb-foot");if(!e){nf="idle",zt?.setState("idle"),r?.classList.remove("fg-live-glow"),an=null,$u=null,of="",co="",s&&(s.hidden=!0),n&&(n.textContent="0"),a&&(a.textContent=W("phaseIdle"),a.style.color="var(--fg-muted)",a.style.background="var(--fg-surface-2)"),c&&(c.textContent=W("orbIdle")),u&&(u.textContent=""),l&&(l.textContent=W("orbIdleSub")),p&&(p.innerHTML=""),f&&(f.innerHTML=""),g&&(g.innerHTML=""),m&&(m.innerHTML=""),b&&(b.innerHTML="");return}of=e.cwd||"",co=e.thread_id||"",s&&(s.hidden=!co);let x=e.steps||[],z=ey(t,e.status,x),w=iS(z);if(nf=z,zt?.setState(z),r?.classList.toggle("fg-live-glow",t),n&&(n.textContent=String(x.length||(t?1:0))),a&&(a.textContent=oS(z),a.style.color=w,a.style.background=`color-mix(in srgb, ${w} 13%, transparent)`),t){$u=e.call_id,an=performance.now()-(e.elapsed_ms||0);let T=yu(e.elapsed_ms||0),C=Math.min(92,16+x.length*14);if(c&&(c.textContent=sf(z,T)),u&&(u.textContent=`${e.model||"codex"} \xB7 ${C}%`),p){let A=Math.max(1,Math.round(C/100*12));p.innerHTML=`<div class="dot-progress">
+    </section>`;let e=document.getElementById("sb-orb-canvas");if(e)try{zt=new bu(e,36,26)}catch{zt=null}cf(!0)}function uy(e,t,i=!1){let o=e?JSON.stringify([t,e.call_id,e.status,e.model,e.duration_ms,e.progress_note,e.error,e.steps?.length||0,e.steps?.[e.steps.length-1]?.label||"",e.changed_files?.length||0]):"empty";if(!i&&o===af){t&&e&&(an=performance.now()-(e.elapsed_ms||0));return}af=o;let r=document.getElementById("sb-card"),n=document.getElementById("sb-count"),a=document.getElementById("sb-phase"),s=document.getElementById("sb-copy-thread"),c=document.getElementById("sb-title"),u=document.getElementById("sb-meta"),l=document.getElementById("sb-prompt"),p=document.getElementById("sb-progress"),f=document.getElementById("sb-steps"),g=document.getElementById("sb-files"),m=document.getElementById("sb-err"),b=document.getElementById("sb-foot");if(!e){nf="idle",zt?.setState("idle"),r?.classList.remove("fg-live-glow"),an=null,$u=null,of="",co="",s&&(s.hidden=!0),n&&(n.textContent="0"),a&&(a.textContent=W("phaseIdle"),a.style.color="var(--fg-muted)",a.style.background="var(--fg-surface-2)"),c&&(c.textContent=W("orbIdle")),u&&(u.textContent=""),l&&(l.textContent=W("orbIdleSub")),p&&(p.innerHTML=""),f&&(f.innerHTML=""),g&&(g.innerHTML=""),m&&(m.innerHTML=""),b&&(b.innerHTML="");return}of=e.cwd||"",co=e.thread_id||"",s&&(s.hidden=!co);let x=e.steps||[],z=ey(t,e.status,x),w=iS(z);if(nf=z,zt?.setState(z),r?.classList.toggle("fg-live-glow",t),n&&(n.textContent=String(x.length||(t?1:0))),a&&(t?(a.hidden=!1,a.textContent=oS(z),a.style.color=w,a.style.background=`color-mix(in srgb, ${w} 12%, transparent)`):a.hidden=!0),t){$u=e.call_id,an=performance.now()-(e.elapsed_ms||0);let T=yu(e.elapsed_ms||0),C=Math.min(92,16+x.length*14);if(c&&(c.textContent=sf(z,T)),u&&(u.textContent=`${e.model||"codex"} \xB7 ${C}%`),p){let A=Math.max(1,Math.round(C/100*12));p.innerHTML=`<div class="dot-progress">
         <div class="dot-pill shimmer-bar" style="width:${Math.max(18,Math.round(C*.52))}%;background:${w};opacity:0.94;"></div>
         <div class="dot-ticks">${Array.from({length:12},(oe,at)=>`<span class="dot-tick" style="${at<A?`background:${w};opacity:0.7;`:""}"></span>`).join("")}</div>
       </div>`}}else an=null,$u=null,c&&(c.textContent=sf(z,"")),u&&(u.textContent=`${e.model||"codex"} \xB7 ${yu(e.duration_ms)}`),p&&(p.innerHTML=`<div class="dot-progress">

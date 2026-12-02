@@ -84,7 +84,10 @@ class CodexAppServerClient:
         self._account: dict[str, Any] = {}
         self._ask_cwd: str | None = None
         self._quota_cache: tuple[float, dict[str, Any]] | None = None
+        self._quota_refreshing = False
         self.telemetry = TelemetryStore()
+        self._quota_cache_path = self.telemetry.path.parent / "codex-mcp-quota-cache.json"
+        self._load_quota_disk_cache()
         atexit.register(self.shutdown)
 
     @property
@@ -1003,7 +1006,7 @@ class CodexAppServerClient:
             exe_path = self.codex_exe
         except FileNotFoundError:
             exe_path = None
-        return self.telemetry.get_snapshot(
+        snap = self.telemetry.get_snapshot(
             limit=limit,
             defaults={
                 "default_model": defaults.get("default_model"),
@@ -1011,20 +1014,37 @@ class CodexAppServerClient:
                 "codex_exe": exe_path,
             },
         )
+        cached_quota = self.get_cached_rate_limits()
+        if cached_quota is not None:
+            snap["quota"] = cached_quota
+        return snap
 
     def clear_telemetry(self) -> dict[str, Any]:
         return self.telemetry.clear()
 
-    def get_rate_limits(self, *, force: bool = False) -> dict[str, Any]:
-        """Read official 5-hour and weekly rate limits via `account/rateLimits/read` (60s cache)."""
-        now = time.monotonic()
-        with self._state_lock:
-            cached = self._quota_cache
-        if not force and cached is not None and (now - cached[0]) < 60.0:
-            return dict(cached[1])
+    def _load_quota_disk_cache(self) -> None:
+        try:
+            if not self._quota_cache_path.is_file():
+                return
+            data = json.loads(self._quota_cache_path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("available"):
+                age = max(0.0, time.time() - float(data.get("fetched_at") or 0))
+                self._quota_cache = (time.monotonic() - age, data)
+        except (OSError, ValueError):
+            pass
 
+    def _save_quota_disk_cache(self, payload: dict[str, Any]) -> None:
+        if not payload.get("available"):
+            return
+        try:
+            self._quota_cache_path.parent.mkdir(parents=True, exist_ok=True)
+            self._quota_cache_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+
+    def get_cached_rate_limits(self) -> dict[str, Any] | None:
         if self._allow_api_key():
-            payload: dict[str, Any] = {
+            return {
                 "available": False,
                 "mode": "api_key",
                 "reason": "API Key billing mode has no 5h/weekly subscription window.",
@@ -1033,10 +1053,12 @@ class CodexAppServerClient:
                 "plan_type": None,
                 "reset_credits_available": 0,
             }
-            with self._state_lock:
-                self._quota_cache = (now, payload)
-            return dict(payload)
+        with self._state_lock:
+            cached = self._quota_cache
+        return dict(cached[1]) if cached is not None else None
 
+    def _fetch_rate_limits_live(self) -> dict[str, Any]:
+        now = time.monotonic()
         try:
             self.ensure_started()
             raw = self._request("account/rateLimits/read", {}, timeout_sec=15.0)
@@ -1056,7 +1078,7 @@ class CodexAppServerClient:
                     "resets_at": win.get("resetsAt"),
                 }
 
-            payload = {
+            payload: dict[str, Any] = {
                 "available": bool(primary or secondary),
                 "mode": "chatgpt_official",
                 "ordinary_usage_allowed": bool(raw.get("ordinaryUsageAllowed", True)),
@@ -1078,5 +1100,38 @@ class CodexAppServerClient:
             }
 
         with self._state_lock:
-            self._quota_cache = (now, payload)
+            if payload.get("available") or self._quota_cache is None:
+                self._quota_cache = (now, payload)
+        self._save_quota_disk_cache(payload)
         return dict(payload)
+
+    def get_rate_limits(self, *, force: bool = False) -> dict[str, Any]:
+        """Read official 5h/weekly rate limits with disk-backed SWR cache (60s fresh TTL)."""
+        now = time.monotonic()
+        if self._allow_api_key():
+            return self.get_cached_rate_limits() or {}
+
+        with self._state_lock:
+            cached = self._quota_cache
+            refreshing = self._quota_refreshing
+
+        if not force and cached is not None:
+            age = now - cached[0]
+            if age < 60.0:
+                return dict(cached[1])
+            # Stale-While-Revalidate: return cached immediately and refresh asynchronously
+            if not refreshing:
+                with self._state_lock:
+                    self._quota_refreshing = True
+
+                def _bg_refresh() -> None:
+                    try:
+                        self._fetch_rate_limits_live()
+                    finally:
+                        with self._state_lock:
+                            self._quota_refreshing = False
+
+                threading.Thread(target=_bg_refresh, daemon=True).start()
+            return dict(cached[1])
+
+        return self._fetch_rate_limits_live()

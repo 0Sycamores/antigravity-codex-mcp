@@ -275,9 +275,14 @@ function renderRecord(rec: TelemetryRecord | null, isRunning: boolean, force = f
 
   if (countEl) countEl.textContent = String(steps.length || (isRunning ? 1 : 0));
   if (phaseEl) {
-    phaseEl.textContent = phaseBadgeLabel(phase);
-    phaseEl.style.color = tone;
-    phaseEl.style.background = `color-mix(in srgb, ${tone} 13%, transparent)`;
+    if (isRunning) {
+      phaseEl.hidden = false;
+      phaseEl.textContent = phaseBadgeLabel(phase);
+      phaseEl.style.color = tone;
+      phaseEl.style.background = `color-mix(in srgb, ${tone} 12%, transparent)`;
+    } else {
+      phaseEl.hidden = true;
+    }
   }
 
   if (isRunning) {

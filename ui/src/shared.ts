@@ -116,6 +116,7 @@ export interface TelemetrySnapshot {
     by_model: TelemetryModelBucket[];
   };
   history: TelemetryRecord[];
+  quota?: QuotaPayload | null;
   defaults: {
     default_model?: string | null;
     default_reasoning_effort?: string | null;
@@ -488,14 +489,15 @@ export async function openFileInAuxPane(app: App, cwd: string, relPath: string):
 
 export const FROSTED_BASE_CSS = `
 :root {
-  --fg-bg: var(--color-background-primary, #f3f5f8);
-  --fg-surface: var(--color-background-secondary, #ffffff);
-  --fg-surface-2: var(--color-background-tertiary, #f8fafc);
+  --fg-bg: #f5f7fa;
+  --fg-surface: #ffffff;
+  --fg-surface-2: #f8fafc;
+  --fg-surface-soft: #fafbfd;
   --fg-text: var(--color-text-primary, #0f172a);
   --fg-muted: var(--color-text-secondary, #64748b);
   --fg-subtle: var(--color-text-tertiary, #94a3b8);
-  --fg-border: var(--color-border-primary, rgba(15, 23, 42, 0.08));
-  --fg-border-strong: rgba(15, 23, 42, 0.15);
+  --fg-border: rgba(15, 23, 42, 0.075);
+  --fg-border-strong: rgba(15, 23, 42, 0.14);
   --fg-accent: #2563eb;
   --fg-accent-ink: #ffffff;
   --fg-ok: #059669;
@@ -504,7 +506,7 @@ export const FROSTED_BASE_CSS = `
   --fg-info: #0284c7;
   --fg-bar-1: #2563eb;
   --fg-bar-2: #10b981;
-  --fg-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.04);
+  --fg-shadow: 0 1px 2px rgba(15, 23, 42, 0.035), 0 6px 18px rgba(15, 23, 42, 0.035);
   --fg-radius: 14px;
   --fg-radius-sm: 10px;
   --fg-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
@@ -513,14 +515,15 @@ export const FROSTED_BASE_CSS = `
   --fg-scroll-thumb-hover: rgba(15, 23, 42, 0.28);
 }
 [data-theme="dark"] {
-  --fg-bg: var(--color-background-primary, #111318);
-  --fg-surface: var(--color-background-secondary, #171a21);
-  --fg-surface-2: var(--color-background-tertiary, #1f232d);
+  --fg-bg: #0f1217;
+  --fg-surface: #161a22;
+  --fg-surface-2: #1d222c;
+  --fg-surface-soft: #1a1f28;
   --fg-text: var(--color-text-primary, #f1f5f9);
   --fg-muted: var(--color-text-secondary, #94a3b8);
   --fg-subtle: var(--color-text-tertiary, #64748b);
-  --fg-border: var(--color-border-primary, rgba(226, 232, 240, 0.09));
-  --fg-border-strong: rgba(226, 232, 240, 0.18);
+  --fg-border: rgba(226, 232, 240, 0.085);
+  --fg-border-strong: rgba(226, 232, 240, 0.17);
   --fg-accent: #60a5fa;
   --fg-accent-ink: #0b1120;
   --fg-ok: #34d399;
@@ -603,7 +606,7 @@ html, body {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 2px 9px; border-radius: 999px;
   font-size: 11px; font-weight: 550; line-height: 1.5;
-  background: var(--fg-surface-2);
+  background: var(--fg-surface-soft);
   border: 1px solid var(--fg-border);
   color: var(--fg-muted);
   white-space: nowrap;
@@ -626,21 +629,22 @@ html, body {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   padding: 5px 10px; border-radius: 9px;
   border: 1px solid var(--fg-border);
-  background: var(--fg-surface-2);
+  background: var(--fg-surface);
   color: var(--fg-text);
   font: 550 12px/1.2 var(--fg-sans);
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease, transform 120ms ease;
 }
-.btn:hover { border-color: var(--fg-border-strong); }
+.btn:hover { background: var(--fg-surface-2); border-color: var(--fg-border-strong); }
+.btn:active { transform: scale(0.98); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 .btn-subtle { background: transparent; color: var(--fg-muted); }
 .btn-subtle:hover { background: var(--fg-surface-2); color: var(--fg-text); }
 .btn-primary, .btn[aria-pressed="true"] {
   background: var(--fg-accent); color: var(--fg-accent-ink); border-color: transparent;
 }
-.btn-danger { color: var(--fg-err); }
-.btn-danger:hover { background: color-mix(in srgb, var(--fg-err) 10%, transparent); border-color: color-mix(in srgb, var(--fg-err) 30%, transparent); }
+.btn-danger { color: var(--fg-err); background: transparent; }
+.btn-danger:hover { background: color-mix(in srgb, var(--fg-err) 8%, transparent); border-color: color-mix(in srgb, var(--fg-err) 28%, transparent); }
 
 .segmented {
   display: inline-flex; align-items: center; gap: 2px;
