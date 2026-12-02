@@ -515,6 +515,7 @@ export const FROSTED_BASE_CSS = `
   --fg-err: #dc2626;
   --fg-info: #0284c7;
   --fg-bar-1: #2563eb;
+  --fg-bar-1-deep: #1d4ed8;
   --fg-bar-2: #10b981;
   --fg-shadow: 0 1px 2px rgba(15, 23, 42, 0.035), 0 6px 18px rgba(15, 23, 42, 0.035);
   --fg-radius: 14px;
@@ -525,26 +526,28 @@ export const FROSTED_BASE_CSS = `
   --fg-scroll-thumb-hover: rgba(15, 23, 42, 0.28);
 }
 [data-theme="dark"] {
-  --fg-bg: #0f1217;
-  --fg-surface: #161a22;
-  --fg-surface-2: #1d222c;
-  --fg-surface-soft: #1a1f28;
-  --fg-text: var(--color-text-primary, #f1f5f9);
-  --fg-muted: var(--color-text-secondary, #94a3b8);
-  --fg-subtle: var(--color-text-tertiary, #64748b);
-  --fg-border: rgba(226, 232, 240, 0.085);
-  --fg-border-strong: rgba(226, 232, 240, 0.17);
-  --fg-accent: #60a5fa;
-  --fg-accent-ink: #0b1120;
-  --fg-ok: #34d399;
-  --fg-warn: #fbbf24;
-  --fg-err: #f87171;
-  --fg-info: #38bdf8;
-  --fg-bar-1: #60a5fa;
-  --fg-bar-2: #34d399;
-  --fg-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 10px 28px rgba(0, 0, 0, 0.34);
-  --fg-scroll-thumb: rgba(226, 232, 240, 0.16);
-  --fg-scroll-thumb-hover: rgba(226, 232, 240, 0.30);
+  color-scheme: dark;
+  --fg-bg: #2e3440;
+  --fg-surface: #3b4252;
+  --fg-surface-2: #434c5e;
+  --fg-surface-soft: #353c4a;
+  --fg-text: #eceff4;
+  --fg-muted: #b4bece;
+  --fg-subtle: #8f9bb0;
+  --fg-border: rgba(216, 222, 233, 0.11);
+  --fg-border-strong: rgba(216, 222, 233, 0.22);
+  --fg-accent: #88c0d0;
+  --fg-accent-ink: #2e3440;
+  --fg-ok: #a3be8c;
+  --fg-warn: #ebcb8b;
+  --fg-err: #d87a83;
+  --fg-info: #8fbcbb;
+  --fg-bar-1: #88c0d0;
+  --fg-bar-1-deep: #5e81ac;
+  --fg-bar-2: #a3be8c;
+  --fg-shadow: 0 1px 0 rgba(236, 239, 244, 0.06) inset, 0 8px 24px rgba(19, 23, 30, 0.30);
+  --fg-scroll-thumb: rgba(216, 222, 233, 0.18);
+  --fg-scroll-thumb-hover: rgba(216, 222, 233, 0.34);
 }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--fg-scroll-thumb) transparent; }
 html:not([data-ready="1"]) *, html:not([data-ready="1"]) *::before, html:not([data-ready="1"]) *::after { transition: none !important; }

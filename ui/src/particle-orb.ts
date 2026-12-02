@@ -295,36 +295,36 @@ export class ParticleOrb {
     const isDark = document.documentElement.dataset.theme === "dark";
     if (this.state === "failed") {
       return isDark
-        ? { main: "248,113,113", acc: "252,165,165", line: "248,113,113" }
+        ? { main: "216,122,131", acc: "232,158,165", line: "216,122,131" }
         : { main: "220,38,38", acc: "239,68,68", line: "220,38,38" };
     }
     if (this.state === "completed") {
       return isDark
-        ? { main: "148,163,184", acc: "52,211,153", line: "148,163,184" }
+        ? { main: "143,155,176", acc: "163,190,140", line: "143,155,176" }
         : { main: "100,116,139", acc: "5,150,105", line: "148,163,184" };
     }
     if (this.state === "executing") {
       return isDark
-        ? { main: "226,232,240", acc: "251,191,36", line: "148,163,184" }
+        ? { main: "216,222,233", acc: "235,203,139", line: "143,155,176" }
         : { main: "30,41,59", acc: "217,119,6", line: "100,116,139" };
     }
     if (this.state === "coding") {
       return isDark
-        ? { main: "226,232,240", acc: "56,189,248", line: "56,189,248" }
+        ? { main: "216,222,233", acc: "143,188,187", line: "143,188,187" }
         : { main: "30,41,59", acc: "2,132,199", line: "2,132,199" };
     }
     if (this.state === "thinking") {
       return isDark
-        ? { main: "226,232,240", acc: "96,165,250", line: "148,163,184" }
+        ? { main: "216,222,233", acc: "136,192,208", line: "129,161,193" }
         : { main: "30,41,59", acc: "37,99,235", line: "100,116,139" };
     }
     if (this.state === "connecting") {
       return isDark
-        ? { main: "148,163,184", acc: "96,165,250", line: "96,165,250" }
+        ? { main: "180,190,206", acc: "136,192,208", line: "136,192,208" }
         : { main: "71,85,105", acc: "37,99,235", line: "37,99,235" };
     }
     return isDark
-      ? { main: "148,163,184", acc: "148,163,184", line: "148,163,184" }
+      ? { main: "143,155,176", acc: "136,192,208", line: "143,155,176" }
       : { main: "148,163,184", acc: "100,116,139", line: "148,163,184" };
   }
 
@@ -461,7 +461,7 @@ export class ParticleOrb {
       const p2y = cy + sz * 0.7;
       const p3x = cx + sz * 0.92;
       const p3y = cy - sz * 0.65;
-      ctx.strokeStyle = isDark ? "rgba(241,245,249,0.95)" : "rgba(15,23,42,0.92)";
+      ctx.strokeStyle = isDark ? "rgba(236,239,244,0.95)" : "rgba(15,23,42,0.92)";
       ctx.lineWidth = Math.max(1.75, s * 0.05);
       ctx.lineCap = "round";
       ctx.lineJoin = "round";

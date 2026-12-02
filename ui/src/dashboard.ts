@@ -152,7 +152,7 @@ body { padding: clamp(10px, 2vw, 20px); }
   transition: height 260ms cubic-bezier(.22,1,.36,1), filter 160ms ease, transform 160ms ease;
 }
 .chart-col.is-today .chart-bar {
-  background: linear-gradient(180deg, var(--fg-bar-1), color-mix(in srgb, var(--fg-bar-1) 78%, #1d4ed8));
+  background: linear-gradient(180deg, var(--fg-bar-1), color-mix(in srgb, var(--fg-bar-1) 52%, var(--fg-bar-1-deep)));
 }
 .chart-col:hover .chart-bar { filter: brightness(1.1); transform: scaleX(1.06); }
 .chart-day { font-size: 11px; color: var(--fg-subtle); }
